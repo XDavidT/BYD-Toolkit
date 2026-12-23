@@ -14,7 +14,7 @@ public final class Proto {
      * process that reports another number (or none, like 1.1-1.4), so an update always takes effect
      * without restarting the car.
      */
-    public static final int VERSION = 9;
+    public static final int VERSION = 10;
 
     /** Kills every other process with this name (same shell user), then binds the port. */
     static ServerSocket takeOver(String niceName, int port, Logger log) throws Exception {

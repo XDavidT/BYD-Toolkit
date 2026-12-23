@@ -146,13 +146,14 @@ final class VehicleTabs {
         }
         // health
         warnList.removeAllViews();
-        String on = v == null ? "" : v.optString("warnOn", ""), off = v == null ? "" : v.optString("warnOff", "");
+        String on = v == null ? "" : v.optString("warnUnclear", ""), off = v == null ? "" : v.optString("warnOff", "");
         if (on.isEmpty() && off.isEmpty()) {
             warnList.addView(Ui.text(c, "—", 18, Ui.MUTED));
         } else {
-            if (!on.isEmpty()) for (String k : on.split(",")) warnList.addView(warnRow(k, true));
+            // Values other than "off" are shown as unclear, not as a warning, until a lit light is seen on this car.
+            if (!on.isEmpty()) for (String k : on.split(",")) warnList.addView(warnRow(k, false));
             TextView ok = Ui.text(c, off.isEmpty() ? "" : c.getString(R.string.warn_all_off, off.split(",").length), 16,
-                    on.isEmpty() ? Ui.GREEN : Ui.TEXT_2);
+                    Ui.GREEN);
             ok.setPadding(Ui.dp(c, 4), Ui.dp(c, 8), 0, 0);
             if (!off.isEmpty()) warnList.addView(ok);
             if (!off.isEmpty()) {
@@ -197,7 +198,7 @@ final class VehicleTabs {
     // ------------------------------------------------------------------ helpers
 
     private View warnRow(String key, boolean lit) {
-        TextView t = Ui.bold(c, "●  " + lightName(key), 18, lit ? Ui.AMBER : Ui.TEXT_2);
+        TextView t = Ui.text(c, "○  " + lightName(key) + " · " + c.getString(R.string.warn_unclear), 16, lit ? Ui.AMBER : Ui.TEXT_2);
         t.setPadding(Ui.dp(c, 4), Ui.dp(c, 6), 0, Ui.dp(c, 6));
         return t;
     }

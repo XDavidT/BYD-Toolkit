@@ -228,4 +228,5 @@
     <string name="light_coolant">Coolant temperature</string>
     <string name="light_headlamp">Headlights</string>
     <string name="light_pressure_supply">Brake pressure supply</string>
+    <string name="warn_unclear">unclear reading</string>
 </resources>

@@ -227,4 +227,5 @@
     <string name="light_coolant">טמפרטורת קירור</string>
     <string name="light_headlamp">פנסים</string>
     <string name="light_pressure_supply">אספקת לחץ לבלמים</string>
+    <string name="warn_unclear">קריאה לא ברורה</string>
 </resources>

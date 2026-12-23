@@ -384,7 +384,8 @@ public final class VehicleDaemon {
             double v = b instanceof Number ? (((Number) b).intValue() & 0xFFFF) : Double.NaN;
             put(j, "belt" + pos[i], v == 0 || v == 1 ? v : Double.NaN);
         }
-        // warning lights: 1 = lit, 0 or 2 = off
+        // warning lights: 0 or 2 = off (seen on a healthy car). Any other value is reported as "unclear",
+        // not as a warning: the low-battery light reads 1 while the cluster shows it off.
         String[][] lights = {
                 {"abs", "getABSFaultWarningLight"}, {"esp", "getESPFailWarnLightState"},
                 {"airbag", "getSRSFaultWarningLight"}, {"brake", "getBrakeSysFaultLightState"},
@@ -401,8 +402,8 @@ public final class VehicleDaemon {
             if (x == 1) on.append(on.length() > 0 ? "," : "").append(l[0]);
             else if (x == 0 || x == 2) off.append(off.length() > 0 ? "," : "").append(l[0]);
         }
-        j.append(",\"warnOn\":\"").append(on).append("\",\"warnOff\":\"").append(off).append("\"");
-        // Not shown yet: on this car it reads 1 (lit) while the 12V battery is at 13.7 V. Kept for the report.
+        j.append(",\"warnUnclear\":\"").append(on).append("\",\"warnOff\":\"").append(off).append("\"");
+        // Kept for the report only: reads 1 while the cluster shows no light (David, Dec 23), so 1 is not "lit".
         Object lowBat = get("instrument", "getLowPowerBatteryWarnLightState");
         put(j, "lowPowerBatteryRaw", lowBat instanceof Number ? ((Number) lowBat).doubleValue() : Double.NaN);
         Object faults = get("instrument", "getMalfunctionList");
