@@ -348,6 +348,7 @@ public final class VehicleDaemon {
         for (int i = 0; i < 4; i++) {
             put(j, temps[i], num(get("instrument", "getWheelTemperature", tempSlot[i]), -40, 150));
         }
+        readExtra(j);
         j.append(",\"devices\":\"").append(esc(devices.keySet().toString())).append("\"}");
         if (!loggedFirstRead) {
             loggedFirstRead = true;
@@ -359,6 +360,80 @@ public final class VehicleDaemon {
             log("instrument raw getWheelTemperature(1..4) = " + Arrays.toString(raw));
         }
         return j.toString();
+    }
+
+    /** Vehicle, health and charging values for the extra dashboard tabs. All display-only. */
+    private void readExtra(StringBuilder j) {
+        // current trip, from the instrument cluster
+        put(j, "tripKm", num(get("instrument", "getCurrentJourneyDriveMileage"), 0, 20000));
+        put(j, "tripH", num(get("instrument", "getCurrentJourneyDriveTime"), 0, 1000));
+        put(j, "tripAvgKmh", num(get("instrument", "getAverageSpeed"), 0, 300));
+        // doors (0 closed, 1 open) and windows (% open), wheel order 1=FL 2=FR 3=RL 4=RR
+        String[] pos = {"FL", "FR", "RL", "RR"};
+        for (int i = 0; i < 4; i++) {
+            put(j, "door" + pos[i], num(get("bodywork", "getDoorState", i + 1), 0, 1));
+            put(j, "win" + pos[i], num(get("bodywork", "getWindowOpenPercent", i + 1), 0, 100));
+        }
+        put(j, "sunroofState", num(get("bodywork", "getSunroofState"), 0, 20));
+        put(j, "sunroofPos", num(get("bodywork", "getSunroofPosition"), 0, 100));
+        // electric parking brake indicator: 1 = lit (brake on), 2 = off
+        put(j, "epbLight", num(get("instrument", "getELECParkingState"), 0, 2));
+        // seat belts from the belt module: 1 = buckled, 0 = not buckled, anything else unknown
+        for (int i = 0; i < 4; i++) {
+            Object b = get("safetybelt", "getSafetyBeltStatus", i + 1);
+            double v = b instanceof Number ? (((Number) b).intValue() & 0xFFFF) : Double.NaN;
+            put(j, "belt" + pos[i], v == 0 || v == 1 ? v : Double.NaN);
+        }
+        // warning lights: 1 = lit, 0 or 2 = off
+        String[][] lights = {
+                {"abs", "getABSFaultWarningLight"}, {"esp", "getESPFailWarnLightState"},
+                {"airbag", "getSRSFaultWarningLight"}, {"brake", "getBrakeSysFaultLightState"},
+                {"battery", "getPowerBatFailWarnLightState"}, {"battery_heat", "getPowerBatteryHeatWarnLightState"},
+                {"power_system", "getPowerSysFailWarnLightState"}, {"tpms", "getTyrePressureSYSFailWarnLightState"},
+                {"steering", "getSteeringSYSFailWarnLightState"}, {"smart_key", "getSmartKeySysWarnLightState"},
+                {"coolant", "getCoolantTempHighWarnLightState"}, {"headlamp", "getHeadlampFailWarnLightState"},
+                {"pressure_supply", "getPressureSupplySysFailWarnLightState"}};
+        StringBuilder on = new StringBuilder(), off = new StringBuilder();
+        for (String[] l : lights) {
+            Object v = get("instrument", l[1]);
+            if (!(v instanceof Number)) continue;
+            int x = ((Number) v).intValue();
+            if (x == 1) on.append(on.length() > 0 ? "," : "").append(l[0]);
+            else if (x == 0 || x == 2) off.append(off.length() > 0 ? "," : "").append(l[0]);
+        }
+        j.append(",\"warnOn\":\"").append(on).append("\",\"warnOff\":\"").append(off).append("\"");
+        // Not shown yet: on this car it reads 1 (lit) while the 12V battery is at 13.7 V. Kept for the report.
+        Object lowBat = get("instrument", "getLowPowerBatteryWarnLightState");
+        put(j, "lowPowerBatteryRaw", lowBat instanceof Number ? ((Number) lowBat).doubleValue() : Double.NaN);
+        Object faults = get("instrument", "getMalfunctionList");
+        int faultCount = -1;
+        if (faults instanceof java.util.Collection) faultCount = ((java.util.Collection<?>) faults).size();
+        else if (faults instanceof int[]) faultCount = ((int[]) faults).length;
+        else if (faults instanceof Object[]) faultCount = ((Object[]) faults).length;
+        put(j, "faultCount", faultCount < 0 ? Double.NaN : faultCount);
+        if (faultCount > 0) {
+            String f = faults instanceof int[] ? Arrays.toString((int[]) faults)
+                    : faults instanceof Object[] ? Arrays.toString((Object[]) faults) : String.valueOf(faults);
+            j.append(",\"faults\":\"").append(esc(f.length() > 300 ? f.substring(0, 300) : f)).append("\"");
+        }
+        // tyre warnings per wheel: pressure state and leak state, 0 = normal
+        for (int i = 0; i < 4; i++) {
+            put(j, "tyreState" + pos[i], num(get("tyre", "getTyrePressureState", i + 1), 0, 10));
+            put(j, "tyreLeak" + pos[i], num(get("tyre", "getTyreAirLeakState", i + 1), 0, 10));
+        }
+        // charging
+        put(j, "chargeState", num(get("charging", "getChargingState"), 0, 20));
+        put(j, "chargeKw", num(get("charging", "getChargingPower"), 0, 400));
+        put(j, "chargeWork", num(get("charging", "getChargerWorkState"), 0, 20));
+        Object rest = get("charging", "getChargingRestTime");
+        double rh = Double.NaN, rm = Double.NaN;
+        if (rest instanceof int[] && ((int[]) rest).length >= 2) {
+            int[] r = (int[]) rest;
+            if (r[0] >= 0 && r[0] < 100 && r[1] >= 0 && r[1] < 60) { rh = r[0]; rm = r[1]; }
+        }
+        put(j, "chargeRestH", rh);
+        put(j, "chargeRestM", rm);
+        put(j, "chargeAddedKwh", num(get("charging", "getChargingCapacity"), 0.05, 500));
     }
 
     private static void put(StringBuilder j, String key, double v) {

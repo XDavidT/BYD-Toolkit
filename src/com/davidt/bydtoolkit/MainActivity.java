@@ -33,6 +33,20 @@ public class MainActivity extends Activity {
     private Gauges.Battery battery;
     private Gauges.Tyres tyres;
     private TextView socText, rangeText, tyreNote, banner, recPill;
+    private VehicleTabs tabs;
+    private final TextView[] tabButtons = new TextView[4];
+    private final View[] pages = new View[4];
+
+    private void showTab(int i) {
+        if (i < 0 || i > 3) i = 0;
+        for (int k = 0; k < 4; k++) {
+            pages[k].setVisibility(k == i ? View.VISIBLE : View.GONE);
+            tabButtons[k].setBackground(k == i ? Ui.round(this, Ui.ACCENT, 22, 0) : Ui.round(this, Ui.CARD, 22, Ui.STROKE));
+            tabButtons[k].setTextColor(k == i ? android.graphics.Color.BLACK : Ui.TEXT_2);
+        }
+        Daemon.prefs(this).edit().putInt("_tab", i).apply();
+    }
+
     private TextView odo, avg, last50, outside, tyreTemp, acSet, v12, power, fuelText, chargeChip, doorChip;
     private TextView dashcamDetail;
     private Ui.Dot recDot;
@@ -82,6 +96,32 @@ public class MainActivity extends Activity {
         chipRow.addView(doorChip);
         root.addView(chipRow);
 
+        // tabs: Drive | Vehicle | Health | Charging, so no screen is crowded
+        tabs = new VehicleTabs(this);
+        LinearLayout tabBar = Ui.row(this);
+        int[] tabNames = {R.string.tab_drive, R.string.tab_vehicle, R.string.tab_health, R.string.tab_charging};
+        for (int i = 0; i < 4; i++) {
+            final int idx = i;
+            TextView t = Ui.bold(this, getString(tabNames[i]), 17, Ui.TEXT_2);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(Ui.dp(this, 26), Ui.dp(this, 10), Ui.dp(this, 26), Ui.dp(this, 10));
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showTab(idx); }
+            });
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tlp.setMarginEnd(Ui.dp(this, 10));
+            tabBar.addView(t, tlp);
+            tabButtons[i] = t;
+        }
+        root.addView(tabBar, Ui.gap(this, 0, 12));
+        LinearLayout drive = Ui.column(this);
+        pages[0] = drive;
+        pages[1] = tabs.vehicle;
+        pages[2] = tabs.health;
+        pages[3] = tabs.charging;
+        for (View page : pages) root.addView(page, Ui.gap(this, 0, 12));
+
         // row 1: speed, battery, tyres
         LinearLayout row1 = new LinearLayout(this);
         row1.setBaselineAligned(false);
@@ -115,7 +155,7 @@ public class MainActivity extends Activity {
         tyreNote.setGravity(Gravity.CENTER_HORIZONTAL);
         tyreCard.addView(tyreNote);
         row1.addView(tyreCard, cardLp(1f, true));
-        root.addView(row1, Ui.gap(this, 0, 12));
+        drive.addView(row1);
 
         // row 2: energy and car figures (evenly spaced cells, value above label) + a separate temperatures card
         LinearLayout row2 = new LinearLayout(this);
@@ -141,7 +181,8 @@ public class MainActivity extends Activity {
         acSet = stat(trow, R.string.dash_ac_set, true);
         temps.addView(trow);
         row2.addView(temps, cardLp(1f, true));
-        root.addView(row2, Ui.gap(this, 0, 16));
+        drive.addView(row2, Ui.gap(this, 0, 12));
+        showTab(Daemon.prefs(this).getInt("_tab", 0));
 
         // tools
         root.addView(Ui.section(this, getString(R.string.tools)));
@@ -275,6 +316,7 @@ public class MainActivity extends Activity {
     }
 
     private void render(JSONObject v) {
+        if (tabs != null) tabs.render(v);
         SharedPreferences p = Daemon.prefs(this);
         String state = v == null ? "down" : v.optString("state", "");
         if (Daemon.storageLow()) {
