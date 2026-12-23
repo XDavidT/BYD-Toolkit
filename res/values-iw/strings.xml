@@ -107,12 +107,12 @@
     <string name="dash_drive">נסיעה</string>
     <string name="dash_battery">סוללה</string>
     <string name="dash_tyres">צמיגים</string>
-    <string name="dash_odometer">מד אוץ</string>
-    <string name="dash_avg">ממוצע kWh/100 ק״מ</string>
+    <string name="dash_odometer">קילומטראז\' (ק״מ)</string>
+    <string name="dash_avg">צריכה ממוצעת (kWh/100)</string>
     <string name="dash_last">אחרון kWh/100 ק״מ</string>
     <string name="dash_outside">בחוץ</string>
-    <string name="dash_12v">מצבר 12V</string>
-    <string name="dash_power">הספק מנוע</string>
+    <string name="dash_12v">מצבר 12V (וולט)</string>
+    <string name="dash_power">הספק (kW, מינוס = טעינה בבלימה)</string>
     <string name="dash_range">טווח %1$d ק״מ</string>
     <string name="dash_range_na">אין נתון טווח</string>
     <string name="dash_tyres_na">הרכב לא משתף לחץ אוויר</string>
@@ -167,5 +167,9 @@
     <string name="update_rejected">הקובץ שהורד לא הותקן (%1$s).</string>
     <string name="update_installing">מתקין את גרסה %1$s. האפליקציה תיסגר ותיפתח שוב תוך כמה שניות, וההקלטה ממשיכה.</string>
     <string name="update_failed">לא הצלחתי לבדוק עדכונים: %1$s</string>
-    <string name="dash_last50">50 ק״מ אחרונים · kWh/100</string>
+    <string name="dash_last50">50 ק״מ אחרונים (kWh/100)</string>
+    <string name="dash_trip">אנרגיה ורכב</string>
+    <string name="dash_temps">טמפרטורות</string>
+    <string name="dash_tyre_temp">צמיגים</string>
+    <string name="dash_ac_set">מזגן (טמפ׳ מכוונת)</string>
 </resources>

@@ -324,6 +324,9 @@ public final class VehicleDaemon {
         put(j, "brakePct", num(get("speed", "getBrakeDeepness"), 0, 100));
         put(j, "fuelPct", num(get("statistic", "getFuelPercentageValue"), 0, 100));
         put(j, "fuelRangeKm", num(get("statistic", "getFuelDrivingRangeValue"), 0, 2000));
+        // A/C set temperatures (slots 1 and 2), as on the car's own bottom bar. Not a cabin reading.
+        put(j, "acSetL", num(get("ac", "getTemprature", 1), 10, 35));
+        put(j, "acSetR", num(get("ac", "getTemprature", 2), 10, 35));
         put(j, "chargeGun", num(get("charging", "getChargingGunState"), 1, 4));
         int doorsRead = 0, doorsOpen = 0;
         for (int i = 1; i <= 4; i++) {

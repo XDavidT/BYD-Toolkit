@@ -108,12 +108,12 @@
     <string name="dash_drive">Drive</string>
     <string name="dash_battery">Battery</string>
     <string name="dash_tyres">Tyres</string>
-    <string name="dash_odometer">Odometer</string>
-    <string name="dash_avg">Avg kWh/100 km</string>
+    <string name="dash_odometer">Odometer (km)</string>
+    <string name="dash_avg">Average (kWh/100 km)</string>
     <string name="dash_last">Recent kWh/100 km</string>
     <string name="dash_outside">Outside</string>
-    <string name="dash_12v">12V battery</string>
-    <string name="dash_power">Motor power</string>
+    <string name="dash_12v">12V battery (V)</string>
+    <string name="dash_power">Power (kW, minus = regen)</string>
     <string name="dash_range">%1$d km range</string>
     <string name="dash_range_na">Range unavailable</string>
     <string name="dash_tyres_na">The car isn\'t sharing tyre pressures</string>
@@ -168,5 +168,9 @@
     <string name="update_rejected">The downloaded file was not installed (%1$s).</string>
     <string name="update_installing">Installing version %1$s. The app will close and open again in a few seconds; recording continues.</string>
     <string name="update_failed">Could not check for updates: %1$s</string>
-    <string name="dash_last50">Last 50 km · kWh/100</string>
+    <string name="dash_last50">Last 50 km (kWh/100)</string>
+    <string name="dash_trip">Energy and car</string>
+    <string name="dash_temps">Temperatures</string>
+    <string name="dash_tyre_temp">Tyres</string>
+    <string name="dash_ac_set">A/C (set temperature)</string>
 </resources>

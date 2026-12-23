@@ -33,7 +33,7 @@ public class MainActivity extends Activity {
     private Gauges.Battery battery;
     private Gauges.Tyres tyres;
     private TextView socText, rangeText, tyreNote, banner, recPill;
-    private TextView odo, avg, inside, outside, v12, power, fuelText, chargeChip, doorChip;
+    private TextView odo, avg, last50, outside, tyreTemp, acSet, v12, power, fuelText, chargeChip, doorChip;
     private TextView dashcamDetail;
     private Ui.Dot recDot;
     private final Handler handler = new Handler();
@@ -117,18 +117,31 @@ public class MainActivity extends Activity {
         row1.addView(tyreCard, cardLp(1f, true));
         root.addView(row1, Ui.gap(this, 0, 12));
 
-        // row 2: six stats
+        // row 2: energy and car figures (evenly spaced cells, value above label) + a separate temperatures card
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setBaselineAligned(false);
         LinearLayout stats = Ui.card(this);
-        stats.setPadding(Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16));
+        stats.addView(Ui.section(this, getString(R.string.dash_trip)));
         LinearLayout srow = new LinearLayout(this);
-        odo = stat(srow, R.string.dash_odometer);
-        avg = stat(srow, R.string.dash_avg);
-        outside = stat(srow, R.string.dash_outside);
-        inside = stat(srow, R.string.dash_last50);
-        v12 = stat(srow, R.string.dash_12v);
-        power = stat(srow, R.string.dash_power);
+        srow.setBaselineAligned(false);
+        odo = stat(srow, R.string.dash_odometer, false);
+        avg = stat(srow, R.string.dash_avg, true);
+        last50 = stat(srow, R.string.dash_last50, true);
+        v12 = stat(srow, R.string.dash_12v, true);
+        power = stat(srow, R.string.dash_power, true);
         stats.addView(srow);
-        root.addView(stats, Ui.gap(this, 0, 16));
+        row2.addView(stats, cardLp(1.75f, false));
+
+        LinearLayout temps = Ui.card(this);
+        temps.addView(Ui.section(this, getString(R.string.dash_temps)));
+        LinearLayout trow = new LinearLayout(this);
+        trow.setBaselineAligned(false);
+        outside = stat(trow, R.string.dash_outside, false);
+        tyreTemp = stat(trow, R.string.dash_tyre_temp, true);
+        acSet = stat(trow, R.string.dash_ac_set, true);
+        temps.addView(trow);
+        row2.addView(temps, cardLp(1f, true));
+        root.addView(row2, Ui.gap(this, 0, 16));
 
         // tools
         root.addView(Ui.section(this, getString(R.string.tools)));
@@ -174,14 +187,30 @@ public class MainActivity extends Activity {
         return lp;
     }
 
-    private TextView stat(LinearLayout row, int label) {
-        LinearLayout col = Ui.column(this);
-        col.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView v = Ui.bold(this, "—", 24, Ui.TEXT);
+    /** One cell: its own rounded panel, value centred above its label, never wider than the cell. */
+    private TextView stat(LinearLayout row, int label, boolean start) {
+        LinearLayout cell = Ui.column(this);
+        cell.setGravity(Gravity.CENTER);
+        cell.setBackground(Ui.round(this, Ui.CARD_2, 14, 0));
+        cell.setPadding(Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14));
+        TextView v = Ui.bold(this, "—", 26, Ui.TEXT);
+        v.setGravity(Gravity.CENTER);
+        v.setSingleLine(true);
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            // shrink long values to fit the cell (API 26+, called by name since we build against API 23)
+            try {
+                TextView.class.getMethod("setAutoSizeTextTypeUniformWithConfiguration", int.class, int.class, int.class, int.class)
+                        .invoke(v, 14, 26, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+            } catch (Exception ignored) {}
+        }
         TextView l = Ui.text(this, getString(label), 13, Ui.MUTED);
-        col.addView(v);
-        col.addView(l);
-        row.addView(col, Ui.weight(1));
+        l.setGravity(Gravity.CENTER);
+        l.setMaxLines(2);
+        cell.addView(v, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 36)));
+        cell.addView(l, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        if (start) lp.setMarginStart(Ui.dp(this, 8));
+        row.addView(cell, lp);
         return v;
     }
 
@@ -276,9 +305,23 @@ public class MainActivity extends Activity {
         tyreNote.setText("ok".equals(state) && Double.isNaN(d(v, "tyreFL")) && Double.isNaN(d(v, "tyreRR"))
                 ? getString(R.string.dash_tyres_na) : "");
 
-        odo.setText(fmt(d(v, "odometerKm"), 0, " km"));
+        double km = d(v, "odometerKm");
+        odo.setText(Double.isNaN(km) ? "—" : String.format(Locale.US, "%,d", Math.round(km)));
         avg.setText(fmt(d(v, "avgKwh100"), 1, ""));
-        inside.setText(fmt(d(v, "lastKwh100"), 1, ""));
+        last50.setText(fmt(d(v, "lastKwh100"), 1, ""));
+        double tmin = Double.NaN, tmax = Double.NaN;
+        for (String k : new String[]{"tyreTempFL", "tyreTempFR", "tyreTempRL", "tyreTempRR"}) {
+            double t = d(v, k);
+            if (Double.isNaN(t)) continue;
+            tmin = Double.isNaN(tmin) ? t : Math.min(tmin, t);
+            tmax = Double.isNaN(tmax) ? t : Math.max(tmax, t);
+        }
+        tyreTemp.setText(Double.isNaN(tmin) ? "—" : Math.round(tmin) == Math.round(tmax)
+                ? Math.round(tmin) + "°" : Math.round(tmin) + "–" + Math.round(tmax) + "°");
+        double al = d(v, "acSetL"), ar = d(v, "acSetR");
+        acSet.setText(Double.isNaN(al) && Double.isNaN(ar) ? "—"
+                : Double.isNaN(ar) || al == ar ? fmt(al, 0, "°")
+                : Double.isNaN(al) ? fmt(ar, 0, "°") : fmt(al, 0, "°") + " / " + fmt(ar, 0, "°"));
         double fuel = d(v, "fuelPct"), fuelRange = d(v, "fuelRangeKm");
         if (Double.isNaN(fuel) && Double.isNaN(fuelRange)) {
             fuelText.setVisibility(View.GONE);
@@ -295,8 +338,8 @@ public class MainActivity extends Activity {
         doorChip.setText(doors > 0 ? getString(R.string.dash_doors_open, (int) doors) : getString(R.string.dash_doors_closed));
         doorChip.setTextColor(doors > 0 ? Ui.AMBER : Ui.TEXT_2);
         outside.setText(fmt(d(v, "outsideC"), 0, "°"));
-        v12.setText(fmt(d(v, "v12"), 1, " V"));
-        power.setText(fmt(d(v, "powerKw"), 0, " kW"));
+        v12.setText(fmt(d(v, "v12"), 1, ""));
+        power.setText(fmt(d(v, "powerKw"), 0, ""));
 
         String rs = RecorderService.lastState;
         recPill.setText(RecorderService.labelFor(this, rs).replace("● ", ""));
