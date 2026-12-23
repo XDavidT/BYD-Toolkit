@@ -167,4 +167,5 @@
     <string name="update_rejected">הקובץ שהורד לא הותקן (%1$s).</string>
     <string name="update_installing">מתקין את גרסה %1$s. האפליקציה תיסגר ותיפתח שוב תוך כמה שניות, וההקלטה ממשיכה.</string>
     <string name="update_failed">לא הצלחתי לבדוק עדכונים: %1$s</string>
+    <string name="dash_last50">50 ק״מ אחרונים · kWh/100</string>
 </resources>

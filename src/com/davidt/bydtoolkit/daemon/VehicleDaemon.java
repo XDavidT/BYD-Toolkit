@@ -267,6 +267,11 @@ public final class VehicleDaemon {
     private double num(Object v, double min, double max) {
         if (!(v instanceof Number)) return Double.NaN;
         double d = ((Number) v).doubleValue();
+        // "No value" markers seen on DiLink 3 (report of Dec 23): -10011..-10013, Integer.MIN_VALUE+1000/+1003,
+        // all-ones 8/12/16/20-bit fields and their scaled forms.
+        if (d == -10011 || d == -10012 || d == -10013 || d == -2147482645.0 || d == -2147482648.0
+                || d == 255 && max <= 100 || d == 65535 || d == 4095 || d == 8191 || d == 1048575
+                || d == 104857.5 || d == 409.5 || d == 2046 || d == 2047) return Double.NaN;
         return d >= min && d <= max ? d : Double.NaN;
     }
 
@@ -298,11 +303,15 @@ public final class VehicleDaemon {
         StringBuilder j = new StringBuilder("{\"state\":\"ok\",\"t\":").append(System.currentTimeMillis());
         put(j, "speedKmh", num(get("speed", "getCurrentSpeed"), 0, 300));
         put(j, "gear", num(get("gearbox", "getGearboxAutoModeType"), 1, 6));
-        put(j, "socPct", num(get("statistic", "getElecPercentageValue"), 0, 100));
+        double soc = num(get("statistic", "getElecPercentageValue"), 0, 100);
+        if (Double.isNaN(soc)) soc = num(get("statistic", "getSOCBatteryPercentage"), 0, 100);
+        put(j, "socPct", soc);
         put(j, "rangeKm", num(get("statistic", "getElecDrivingRangeValue"), 0, 1500));
         put(j, "odometerKm", num(get("statistic", "getTotalMileageValue"), 0, 2_000_000));
         put(j, "avgKwh100", num(get("statistic", "getTotalElecConPHMValue"), 0, 100));
-        put(j, "lastKwh100", num(get("statistic", "getLastElecConPHMValue"), 0, 100));
+        double last = num(get("statistic", "getLastElecConPHMValue"), 0, 100);
+        if (Double.isNaN(last)) last = num(get("instrument", "getLast50KmPowerConsume"), 0, 100);
+        put(j, "lastKwh100", last);
         put(j, "outsideC", num(get("instrument", "getOutCarTemperature"), -50, 70));
         double v12 = num(get("ota", "getBatteryPowerVoltage"), 5, 20);
         if (Double.isNaN(v12)) {
@@ -315,7 +324,6 @@ public final class VehicleDaemon {
         put(j, "brakePct", num(get("speed", "getBrakeDeepness"), 0, 100));
         put(j, "fuelPct", num(get("statistic", "getFuelPercentageValue"), 0, 100));
         put(j, "fuelRangeKm", num(get("statistic", "getFuelDrivingRangeValue"), 0, 2000));
-        put(j, "insideC", num(feature("ac", 1031798832 /* AC_TEMP_INSIDE */), -40, 80));
         put(j, "chargeGun", num(get("charging", "getChargingGunState"), 1, 4));
         int doorsRead = 0, doorsOpen = 0;
         for (int i = 1; i <= 4; i++) {
@@ -330,6 +338,13 @@ public final class VehicleDaemon {
         for (int i = 0; i < 4; i++) {
             put(j, wheels[i], num(get("tyre", "getTyrePressureValue", i + 1), 50, 500));
         }
+        // Tyre temperatures come from the instrument cluster, which numbers the wheels differently:
+        // 1=FR, 2=RR, 3=FL, 4=RL (same mapping as OverDrive; matches getWheelPressure vs tyre kPa).
+        int[] tempSlot = {3, 1, 4, 2};
+        String[] temps = {"tyreTempFL", "tyreTempFR", "tyreTempRL", "tyreTempRR"};
+        for (int i = 0; i < 4; i++) {
+            put(j, temps[i], num(get("instrument", "getWheelTemperature", tempSlot[i]), -40, 150));
+        }
         j.append(",\"devices\":\"").append(esc(devices.keySet().toString())).append("\"}");
         if (!loggedFirstRead) {
             loggedFirstRead = true;
@@ -337,6 +352,8 @@ public final class VehicleDaemon {
             Object[] raw = new Object[4];
             for (int i = 0; i < 4; i++) raw[i] = get("tyre", "getTyrePressureValue", i + 1);
             log("tyre raw getTyrePressureValue(1..4) = " + Arrays.toString(raw));
+            for (int i = 0; i < 4; i++) raw[i] = get("instrument", "getWheelTemperature", i + 1);
+            log("instrument raw getWheelTemperature(1..4) = " + Arrays.toString(raw));
         }
         return j.toString();
     }

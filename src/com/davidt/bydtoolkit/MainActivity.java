@@ -124,7 +124,7 @@ public class MainActivity extends Activity {
         odo = stat(srow, R.string.dash_odometer);
         avg = stat(srow, R.string.dash_avg);
         outside = stat(srow, R.string.dash_outside);
-        inside = stat(srow, R.string.dash_inside);
+        inside = stat(srow, R.string.dash_last50);
         v12 = stat(srow, R.string.dash_12v);
         power = stat(srow, R.string.dash_power);
         stats.addView(srow);
@@ -270,14 +270,15 @@ public class MainActivity extends Activity {
         rangeText.setText(Double.isNaN(range) ? getString(R.string.dash_range_na) : getString(R.string.dash_range, Math.round(range)));
 
         String unit = p.getString("tyre_unit", "bar");
-        tyres.set(d(v, "tyreFL"), d(v, "tyreFR"), d(v, "tyreRL"), d(v, "tyreRR"), unit);
+        tyres.set(d(v, "tyreFL"), d(v, "tyreFR"), d(v, "tyreRL"), d(v, "tyreRR"),
+                new double[]{d(v, "tyreTempFL"), d(v, "tyreTempFR"), d(v, "tyreTempRL"), d(v, "tyreTempRR")}, unit);
         // Only say the car doesn't share pressures when the reader works and still got none.
         tyreNote.setText("ok".equals(state) && Double.isNaN(d(v, "tyreFL")) && Double.isNaN(d(v, "tyreRR"))
                 ? getString(R.string.dash_tyres_na) : "");
 
         odo.setText(fmt(d(v, "odometerKm"), 0, " km"));
         avg.setText(fmt(d(v, "avgKwh100"), 1, ""));
-        inside.setText(fmt(d(v, "insideC"), 0, "°"));
+        inside.setText(fmt(d(v, "lastKwh100"), 1, ""));
         double fuel = d(v, "fuelPct"), fuelRange = d(v, "fuelRangeKm");
         if (Double.isNaN(fuel) && Double.isNaN(fuelRange)) {
             fuelText.setVisibility(View.GONE);

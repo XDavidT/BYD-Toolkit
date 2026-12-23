@@ -124,6 +124,7 @@ final class Gauges {
     /** Top view of the car with the four tyre pressures. */
     static final class Tyres extends View {
         private final double[] kpa = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
+        private final double[] temp = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
         private String unit = "bar";
         private final Paint body = paint(Ui.CARD_2), wheel = paint(Ui.TEXT_2), text = paint(Ui.TEXT), label = paint(Ui.MUTED);
 
@@ -135,14 +136,19 @@ final class Gauges {
         }
 
         void set(double fl, double fr, double rl, double rr, String unit) {
+            set(fl, fr, rl, rr, null, unit);
+        }
+
+        void set(double fl, double fr, double rl, double rr, double[] temps, String unit) {
             kpa[0] = fl; kpa[1] = fr; kpa[2] = rl; kpa[3] = rr;
+            for (int i = 0; i < 4; i++) temp[i] = temps == null ? Double.NaN : temps[i];
             this.unit = unit;
             invalidate();
         }
 
         static String format(double kpa, String unit) {
             if (Double.isNaN(kpa)) return "—";
-            if ("psi".equals(unit)) return String.valueOf(Math.round(kpa * 0.1450377));
+            if ("psi".equals(unit)) return String.format(java.util.Locale.US, "%.1f", kpa * 0.1450377);
             if ("kpa".equals(unit)) return String.valueOf(Math.round(kpa));
             return String.format(java.util.Locale.US, "%.1f", kpa / 100.0);
         }
@@ -170,7 +176,9 @@ final class Gauges {
                 float ty = pos[i][1] + wh * 0.62f;
                 text.setColor(low ? Ui.AMBER : Ui.TEXT);
                 c.drawText(format(kpa[i], unit), tx, ty, text);
-                c.drawText(unit.toUpperCase(), tx, ty + label.getTextSize() * 1.4f, label);
+                String sub = unit.toUpperCase();
+                if (!Double.isNaN(temp[i])) sub += "  ·  " + Math.round(temp[i]) + "°C";
+                c.drawText(sub, tx, ty + label.getTextSize() * 1.4f, label);
             }
         }
     }

@@ -168,4 +168,5 @@
     <string name="update_rejected">The downloaded file was not installed (%1$s).</string>
     <string name="update_installing">Installing version %1$s. The app will close and open again in a few seconds; recording continues.</string>
     <string name="update_failed">Could not check for updates: %1$s</string>
+    <string name="dash_last50">Last 50 km · kWh/100</string>
 </resources>
