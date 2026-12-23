@@ -403,7 +403,7 @@ public final class VehicleDaemon {
             else if (x == 0 || x == 2) off.append(off.length() > 0 ? "," : "").append(l[0]);
         }
         j.append(",\"warnUnclear\":\"").append(on).append("\",\"warnOff\":\"").append(off).append("\"");
-        // Kept for the report only: reads 1 while the cluster shows no light (David, Dec 23), so 1 is not "lit".
+        // Kept for the report only: reads 1 while the cluster shows no light (checked on the car, Dec 23 2026), so 1 is not "lit".
         Object lowBat = get("instrument", "getLowPowerBatteryWarnLightState");
         put(j, "lowPowerBatteryRaw", lowBat instanceof Number ? ((Number) lowBat).doubleValue() : Double.NaN);
         Object faults = get("instrument", "getMalfunctionList");
