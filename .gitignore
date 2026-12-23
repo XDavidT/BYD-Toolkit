@@ -1,0 +1,6 @@
+# signing key stays private, never in the public repo
+keystore/
+*.jks
+*.keystore
+build/
+*.apk

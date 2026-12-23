@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="segment_names"><item>1 min</item><item>3 min</item><item>5 min</item><item>10 min</item></string-array>
+    <string-array name="segment_values"><item>1</item><item>3</item><item>5</item><item>10</item></string-array>
+    <string-array name="impact_names"><item>Off</item><item>Low (hard impacts, 1.2 g)</item><item>Medium (hard braking, 0.8 g)</item><item>High (0.5 g)</item></string-array>
+    <string-array name="impact_values"><item>off</item><item>low</item><item>medium</item><item>high</item></string-array>
+    <string-array name="quality_names"><item>Low 1280x960, 3 Mbps</item><item>Standard 1920x1440, 6 Mbps</item><item>High 2560x1920, 10 Mbps</item></string-array>
+    <string-array name="quality_values"><item>low</item><item>standard</item><item>high</item></string-array>
+    <string-array name="fps_names"><item>15 fps</item><item>20 fps</item><item>25 fps</item><item>30 fps</item></string-array>
+    <string-array name="fps_values"><item>15</item><item>20</item><item>25</item><item>30</item></string-array>
+    <string-array name="camera_names"><item>0 (Seal U, Atto 3)</item><item>1</item><item>2 (Tang)</item></string-array>
+    <string-array name="camera_values"><item>0</item><item>1</item><item>2</item></string-array>
+    <string-array name="validity_names"><item>1 hour</item><item>1 day</item><item>3 days</item><item>7 days</item></string-array>
+    <string-array name="validity_values"><item>3600</item><item>86400</item><item>259200</item><item>604800</item></string-array>
+    <string-array name="tyre_unit_names"><item>bar</item><item>psi</item><item>kPa</item></string-array>
+    <string-array name="tyre_unit_values"><item>bar</item><item>psi</item><item>kpa</item></string-array>
+</resources>

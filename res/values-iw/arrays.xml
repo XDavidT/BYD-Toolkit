@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="impact_names"><item>כבוי</item><item>נמוכה (מכות חזקות, 1.2g)</item><item>בינונית (בלימה חזקה, 0.8g)</item><item>גבוהה (0.5g)</item></string-array>
+    <string-array name="validity_names"><item>שעה</item><item>יום</item><item>3 ימים</item><item>7 ימים</item></string-array>
+</resources>

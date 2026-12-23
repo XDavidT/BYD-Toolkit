@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+    <PreferenceCategory android:title="@string/pref_cat_dash">
+        <ListPreference android:key="tyre_unit" android:defaultValue="bar"
+            android:title="@string/pref_tyre_unit" android:summary="%s"
+            android:entries="@array/tyre_unit_names" android:entryValues="@array/tyre_unit_values" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="@string/pref_cat_recording">
+        <CheckBoxPreference android:key="auto_start" android:defaultValue="true"
+            android:title="@string/pref_auto_start" android:summary="@string/pref_auto_start_sum" />
+        <CheckBoxPreference android:key="show_overlay" android:defaultValue="true"
+            android:title="@string/pref_overlay" android:summary="@string/pref_overlay_sum" />
+        <ListPreference android:key="segment_minutes" android:defaultValue="3"
+            android:title="@string/pref_segment" android:summary="%s"
+            android:entries="@array/segment_names" android:entryValues="@array/segment_values" />
+        <ListPreference android:key="storage_pct" android:defaultValue="50"
+            android:title="@string/pref_cap" android:summary="@string/pref_cap_sum"
+            android:entries="@array/segment_names" android:entryValues="@array/segment_values" />
+        <ListPreference android:key="quality" android:defaultValue="standard"
+            android:title="@string/pref_quality" android:summary="%s"
+            android:entries="@array/quality_names" android:entryValues="@array/quality_values" />
+        <ListPreference android:key="fps" android:defaultValue="20"
+            android:title="@string/pref_fps" android:summary="%s"
+            android:entries="@array/fps_names" android:entryValues="@array/fps_values" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="@string/pref_cat_stamp">
+        <CheckBoxPreference android:key="watermark" android:defaultValue="true"
+            android:title="@string/pref_watermark" android:summary="@string/pref_watermark_sum" />
+        <CheckBoxPreference android:key="gps_overlay" android:defaultValue="true"
+            android:title="@string/pref_gps" android:summary="@string/pref_gps_sum" />
+        <ListPreference android:key="impact_sensitivity" android:defaultValue="medium"
+            android:title="@string/pref_impact" android:summary="%s"
+            android:entries="@array/impact_names" android:entryValues="@array/impact_values" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="@string/pref_cat_share">
+        <Preference android:title="@string/pref_share_info" android:summary="@string/pref_share_info_sum" android:selectable="false" />
+        <EditTextPreference android:key="r2_account" android:title="@string/pref_r2_account" android:summary="@string/pref_r2_account_sum" />
+        <EditTextPreference android:key="r2_bucket" android:title="@string/pref_r2_bucket" />
+        <EditTextPreference android:key="r2_key_id" android:title="@string/pref_r2_key_id" />
+        <EditTextPreference android:key="r2_secret" android:title="@string/pref_r2_secret" android:inputType="textPassword" />
+        <ListPreference android:key="share_validity" android:defaultValue="86400"
+            android:title="@string/pref_share_validity" android:summary="%s"
+            android:entries="@array/validity_names" android:entryValues="@array/validity_values" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="@string/pref_cat_advanced">
+        <ListPreference android:key="camera_id" android:defaultValue="0"
+            android:title="@string/pref_camera" android:summary="%s"
+            android:entries="@array/camera_names" android:entryValues="@array/camera_values" />
+        <EditTextPreference android:key="strip_order" android:defaultValue="3,0,1,2"
+            android:title="@string/pref_order" android:summary="@string/pref_order_sum" />
+        <EditTextPreference android:key="adb_port" android:defaultValue="5555"
+            android:title="@string/pref_adb_port" android:inputType="number" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="@string/pref_cat_update">
+        <CheckBoxPreference android:key="auto_update" android:defaultValue="true"
+            android:title="@string/pref_auto_update" android:summary="@string/pref_auto_update_sum" />
+        <Preference android:key="check_update" android:title="@string/pref_check_update" />
+    </PreferenceCategory>
+</PreferenceScreen>

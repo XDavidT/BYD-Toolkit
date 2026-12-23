@@ -1,0 +1,873 @@
+package com.davidt.bydtoolkit.daemon;
+
+import android.graphics.SurfaceTexture;
+import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
+import android.media.MediaFormat;
+import android.media.MediaMuxer;
+import android.opengl.EGL14;
+import android.opengl.EGLConfig;
+import android.opengl.EGLContext;
+import android.opengl.EGLDisplay;
+import android.opengl.EGLExt;
+import android.opengl.EGLSurface;
+import android.opengl.GLES11Ext;
+import android.opengl.GLES20;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
+import android.os.StatFs;
+import android.view.Surface;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Runs as the shell user, started with app_process over the head unit's own ADB.
+ * Opens BYD's panoramic AVMCamera (a 4-camera strip), draws it as a 2x2 mosaic
+ * into a hardware H.264 encoder and writes fixed-length MP4 segments.
+ * It makes no network connections; its only socket is a control port on 127.0.0.1.
+ */
+public final class RecorderDaemon {
+
+    public static final int CONTROL_PORT = 47331;
+
+    // ---- config (key=value args) ----
+    private String outDir = "/sdcard/BydToolkit";
+    private String token = "";
+    private int segmentSec = 180;
+    private long capBytes = 16L * 1024 * 1024 * 1024;
+    private int outW = 1920, outH = 1440;
+    private int fps = 20;
+    private int bitrate = 6_000_000;
+    private int cameraId = 0;
+    private int stripW = 5120, stripH = 960;
+    private int surfaceMode = 0;
+    /** Strip slice index painted into TL, TR, BL, BR (front, rear, left, right). */
+    private int[] order = {3, 0, 1, 2};
+    private long minFreeBytes = 2L * 1024 * 1024 * 1024;
+    private boolean watermark = true;
+    private static final String[] QUAD_LABELS = {"FRONT", "REAR", "LEFT", "RIGHT"};
+
+    // ---- state ----
+    private volatile String state = "starting";
+    private volatile String lastError = "";
+    private volatile String currentFile = "";
+    private volatile long frames = 0;
+    private volatile long encodedFrames = 0;
+    private volatile long lastFrameMs = 0;
+    private volatile long segmentStartMs = 0;
+    private volatile boolean paused = false;
+    private volatile boolean stopping = false;
+    private volatile boolean rotatePending = false;
+    private volatile int openedCameraId = -1;
+    private volatile boolean lockCurrent = false;
+    private volatile String lastClosedFile = "";
+    private volatile long lastEventMs = 0;
+    private volatile int eventCount = 0;
+    // last GPS fix pushed by the app: lat, lon, speed km/h, time
+    private volatile double lat, lon;
+    private volatile float speedKmh = -1;
+    private volatile long locMs = 0;
+
+    private HandlerThread glThread;
+    private Handler gl;
+    private MediaCodec encoder;
+    private Surface encoderSurface;
+    private MediaFormat outFormat;
+    private MediaMuxer muxer;
+    private int muxerTrack = -1;
+    private final Object muxLock = new Object();
+
+    private EGLDisplay eglDisplay = EGL14.EGL_NO_DISPLAY;
+    private EGLContext eglContext = EGL14.EGL_NO_CONTEXT;
+    private EGLSurface eglSurface = EGL14.EGL_NO_SURFACE;
+    private int program, texId, aPos, aTex, uTexMatrix, uSliceX;
+    private FloatBuffer quad;
+    private SurfaceTexture camTexture;
+    private Surface camSurface;
+    private Object camera;
+    private final float[] texMatrix = new float[16];
+    private long lastDrawNs = 0;
+    private int wmProgram, wmPos, wmTex;
+    private final int[] wmTextures = new int[4];
+    private final int[][] wmSize = new int[4][2];
+    private String wmLastText = "";
+
+    public static void main(String[] args) {
+        try {
+            new RecorderDaemon().run(args);
+        } catch (Throwable t) {
+            log("fatal: " + t);
+            t.printStackTrace();
+            System.exit(1);
+        }
+    }
+
+    static void log(String s) {
+        String ts = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(new Date());
+        System.out.println(ts + " " + s);
+        System.out.flush();
+    }
+
+    private void parseArgs(String[] args) {
+        Map<String, String> m = new HashMap<String, String>();
+        for (String a : args) {
+            int i = a.indexOf('=');
+            if (i > 0) m.put(a.substring(0, i), a.substring(i + 1));
+        }
+        if (m.containsKey("out")) outDir = m.get("out");
+        if (m.containsKey("token")) token = m.get("token");
+        if (m.containsKey("seg")) segmentSec = Math.max(30, Integer.parseInt(m.get("seg")));
+        if (m.containsKey("capmb")) capBytes = Long.parseLong(m.get("capmb")) * 1024L * 1024L;
+        if (m.containsKey("w")) outW = Integer.parseInt(m.get("w"));
+        if (m.containsKey("h")) outH = Integer.parseInt(m.get("h"));
+        if (m.containsKey("fps")) fps = Integer.parseInt(m.get("fps"));
+        if (m.containsKey("br")) bitrate = Integer.parseInt(m.get("br"));
+        if (m.containsKey("cam")) cameraId = Integer.parseInt(m.get("cam"));
+        if (m.containsKey("sw")) stripW = Integer.parseInt(m.get("sw"));
+        if (m.containsKey("sh")) stripH = Integer.parseInt(m.get("sh"));
+        if (m.containsKey("mode")) surfaceMode = Integer.parseInt(m.get("mode"));
+        if (m.containsKey("order")) {
+            String[] p = m.get("order").split(",");
+            if (p.length == 4) {
+                for (int i = 0; i < 4; i++) order[i] = Integer.parseInt(p[i].trim());
+            }
+        }
+        if (m.containsKey("paused")) paused = "1".equals(m.get("paused"));
+        if (m.containsKey("minfreemb")) minFreeBytes = Long.parseLong(m.get("minfreemb")) * 1024L * 1024L;
+        if (m.containsKey("wm")) watermark = "1".equals(m.get("wm"));
+    }
+
+    private void run(String[] args) throws Exception {
+        parseArgs(args);
+        log("BYD Toolkit recorder v" + Proto.VERSION + " starting, uid=" + android.os.Process.myUid()
+                + " out=" + outDir + " seg=" + segmentSec + "s " + outW + "x" + outH + "@" + fps
+                + " cam=" + cameraId + " order=" + Arrays.toString(order));
+
+        final ServerSocket server;
+        try {
+            server = Proto.takeOver("bydtk_rec", CONTROL_PORT, new Proto.Logger() {
+                public void log(String m) { RecorderDaemon.log(m); }
+            });
+        } catch (Exception e) {
+            log("could not take the control port, exiting: " + e);
+            return;
+        }
+
+        Looper.prepareMainLooper();
+        new File(outDir, "Recordings").mkdirs();
+        new File(outDir, "Saved").mkdirs();
+        new File(outDir, "Events").mkdirs();
+
+        Thread ctl = new Thread(new Runnable() {
+            public void run() { controlLoop(server); }
+        }, "control");
+        ctl.setDaemon(true);
+        ctl.start();
+
+        glThread = new HandlerThread("gl");
+        glThread.start();
+        gl = new Handler(glThread.getLooper());
+        gl.post(new Runnable() {
+            public void run() {
+                try {
+                    setupEncoder();
+                    setupGl();
+                    openCamera(cameraId);
+                } catch (Throwable t) {
+                    fail("setup failed: " + t);
+                }
+            }
+        });
+
+        Thread housekeeping = new Thread(new Runnable() {
+            public void run() { housekeepingLoop(); }
+        }, "housekeeping");
+        housekeeping.setDaemon(true);
+        housekeeping.start();
+
+        Looper.loop();
+    }
+
+    private void fail(String msg) {
+        lastError = msg;
+        state = "error";
+        log(msg);
+    }
+
+    // ------------------------------------------------------------------ encoder
+
+    private void setupEncoder() throws Exception {
+        int[][] sizes = {{outW, outH}, {1920, 1440}, {1280, 960}};
+        Exception last = null;
+        for (int[] s : sizes) {
+            try {
+                MediaFormat f = MediaFormat.createVideoFormat("video/avc", s[0], s[1]);
+                f.setInteger(MediaFormat.KEY_COLOR_FORMAT,
+                        MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+                f.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
+                f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
+                f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
+                MediaCodec c = MediaCodec.createEncoderByType("video/avc");
+                c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                encoderSurface = c.createInputSurface();
+                c.start();
+                encoder = c;
+                outW = s[0];
+                outH = s[1];
+                log("encoder ready " + outW + "x" + outH + " " + bitrate / 1000 + " kbps");
+                break;
+            } catch (Exception e) {
+                last = e;
+                log("encoder " + s[0] + "x" + s[1] + " failed: " + e);
+            }
+        }
+        if (encoder == null) throw last;
+
+        Thread drain = new Thread(new Runnable() {
+            public void run() { drainLoop(); }
+        }, "drain");
+        drain.start();
+    }
+
+    private void drainLoop() {
+        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        while (!stopping) {
+            int idx;
+            try {
+                idx = encoder.dequeueOutputBuffer(info, 100_000);
+            } catch (Exception e) {
+                fail("encoder dequeue failed: " + e);
+                return;
+            }
+            if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                outFormat = encoder.getOutputFormat();
+                log("encoder format " + outFormat);
+                continue;
+            }
+            if (idx < 0) continue;
+            try {
+                ByteBuffer buf = encoder.getOutputBuffer(idx);
+                boolean config = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
+                boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
+                if (!config && info.size > 0 && buf != null && outFormat != null) {
+                    synchronized (muxLock) {
+                        if (key && (muxer == null || rotatePending) && !paused) {
+                            closeMuxerLocked();
+                            openMuxerLocked();
+                            rotatePending = false;
+                        }
+                        if (muxer != null) {
+                            buf.position(info.offset);
+                            buf.limit(info.offset + info.size);
+                            muxer.writeSampleData(muxerTrack, buf, info);
+                            encodedFrames++;
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                log("write failed: " + e);
+                synchronized (muxLock) { closeMuxerLocked(); }
+            } finally {
+                try { encoder.releaseOutputBuffer(idx, false); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    private void openMuxerLocked() throws Exception {
+        Date now = new Date();
+        String day = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now);
+        String name = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(now) + ".mp4";
+        File dir = new File(new File(outDir, "Recordings"), day);
+        dir.mkdirs();
+        File f = new File(dir, name);
+        muxer = new MediaMuxer(f.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+        muxerTrack = muxer.addTrack(outFormat);
+        muxer.start();
+        currentFile = f.getAbsolutePath();
+        segmentStartMs = System.currentTimeMillis();
+        if ("waiting_camera".equals(state) || "starting".equals(state) || "paused".equals(state)) {
+            state = "recording";
+        }
+        log("segment started " + currentFile);
+    }
+
+    private void closeMuxerLocked() {
+        if (muxer == null) return;
+        try {
+            muxer.stop();
+        } catch (Exception e) {
+            log("muxer stop: " + e);
+        }
+        try { muxer.release(); } catch (Exception ignored) {}
+        muxer = null;
+        muxerTrack = -1;
+        String closed = currentFile;
+        try { new File(closed).setReadable(true, false); } catch (Exception ignored) {}
+        if (lockCurrent) {
+            lockCurrent = false;
+            closed = moveToEvents(closed);
+        }
+        log("segment closed " + closed);
+        lastClosedFile = closed;
+        currentFile = "";
+    }
+
+    private void requestKeyFrame() {
+        try {
+            Bundle b = new Bundle();
+            b.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
+            encoder.setParameters(b);
+        } catch (Exception e) {
+            log("sync frame request failed: " + e);
+        }
+    }
+
+    /** Moves a finished segment into Events/, where storage rotation never deletes it. */
+    private String moveToEvents(String path) {
+        if (path == null || path.isEmpty() || path.contains("/Events/")) return path;
+        File src = new File(path);
+        File dst = new File(new File(outDir, "Events"), src.getName());
+        if (src.renameTo(dst)) {
+            log("event clip kept: " + dst.getName());
+            return dst.getAbsolutePath();
+        }
+        log("could not move event clip " + path);
+        return path;
+    }
+
+    /** Hard brake or impact reported by the app: keep the current clip, and the previous one if the event came early. */
+    private void onEvent(String kind) {
+        long now = System.currentTimeMillis();
+        if (now - lastEventMs < 10_000) return;
+        lastEventMs = now;
+        eventCount++;
+        log("event: " + kind);
+        synchronized (muxLock) {
+            if (muxer != null) lockCurrent = true;
+            if (now - segmentStartMs < 30_000 && !lastClosedFile.isEmpty()) {
+                lastClosedFile = moveToEvents(lastClosedFile);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ GL
+
+    private static final String VS =
+            "attribute vec4 aPos;\n" +
+            "attribute vec2 aTex;\n" +
+            "uniform mat4 uTexMatrix;\n" +
+            "uniform float uSliceX;\n" +
+            "varying vec2 vTex;\n" +
+            "void main() {\n" +
+            "  gl_Position = aPos;\n" +
+            "  vec2 t = vec2(uSliceX + aTex.x * 0.25, aTex.y);\n" +
+            "  vTex = (uTexMatrix * vec4(t, 0.0, 1.0)).xy;\n" +
+            "}\n";
+    private static final String FS =
+            "#extension GL_OES_EGL_image_external : require\n" +
+            "precision mediump float;\n" +
+            "varying vec2 vTex;\n" +
+            "uniform samplerExternalOES sTex;\n" +
+            "void main() { gl_FragColor = texture2D(sTex, vTex); }\n";
+
+    private static final String WM_VS =
+            "attribute vec4 aPos;\n" +
+            "attribute vec2 aTex;\n" +
+            "varying vec2 vTex;\n" +
+            "void main() { gl_Position = aPos; vTex = aTex; }\n";
+    private static final String WM_FS =
+            "precision mediump float;\n" +
+            "varying vec2 vTex;\n" +
+            "uniform sampler2D sTex;\n" +
+            "void main() { gl_FragColor = texture2D(sTex, vTex); }\n";
+
+    private void setupWatermark() {
+        wmProgram = buildProgram(WM_VS, WM_FS);
+        wmPos = GLES20.glGetAttribLocation(wmProgram, "aPos");
+        wmTex = GLES20.glGetAttribLocation(wmProgram, "aTex");
+        GLES20.glGenTextures(4, wmTextures, 0);
+        for (int t : wmTextures) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, t);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+        }
+    }
+
+    /** Re-renders the four stamps when the second (or the GPS line) changes. */
+    private void updateWatermark() {
+        String time = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
+        String gps = "";
+        if (locMs > 0 && System.currentTimeMillis() - locMs < 10_000) {
+            gps = String.format(Locale.US, "%d KM/H  %.5f, %.5f", Math.round(Math.max(0, speedKmh)), lat, lon);
+        }
+        String key = time + "|" + gps;
+        if (key.equals(wmLastText)) return;
+        wmLastText = key;
+        int scale = Math.max(2, outW / 640);
+        for (int i = 0; i < 4; i++) {
+            String first = QUAD_LABELS[i] + "  " + time;
+            String[] lines = gps.isEmpty() ? new String[]{first} : new String[]{first, gps};
+            PixelFont.Image img = PixelFont.render(lines, scale);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, wmTextures[i]);
+            GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 4);
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, img.width, img.height, 0,
+                    GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, img.rgba);
+            wmSize[i][0] = img.width;
+            wmSize[i][1] = img.height;
+        }
+    }
+
+    private void drawWatermark(int[][] vp, int hw, int hh) {
+        updateWatermark();
+        GLES20.glEnable(GLES20.GL_BLEND);
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+        GLES20.glUseProgram(wmProgram);
+        quad.position(0);
+        GLES20.glVertexAttribPointer(wmPos, 2, GLES20.GL_FLOAT, false, 16, quad);
+        GLES20.glEnableVertexAttribArray(wmPos);
+        quad.position(2);
+        GLES20.glVertexAttribPointer(wmTex, 2, GLES20.GL_FLOAT, false, 16, quad);
+        GLES20.glEnableVertexAttribArray(wmTex);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        int margin = Math.max(6, hw / 80);
+        for (int i = 0; i < 4; i++) {
+            int tw = Math.min(wmSize[i][0], hw - 2 * margin), th = wmSize[i][1];
+            if (tw <= 0 || th <= 0) continue;
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, wmTextures[i]);
+            GLES20.glViewport(vp[i][0] + margin, vp[i][1] + hh - margin - th, tw, th);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        }
+        GLES20.glDisable(GLES20.GL_BLEND);
+    }
+
+    private void setupGl() {
+        eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
+        int[] ver = new int[2];
+        if (!EGL14.eglInitialize(eglDisplay, ver, 0, ver, 1)) throw new RuntimeException("eglInitialize");
+        int[] attribs = {
+                EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                0x3142 /* EGL_RECORDABLE_ANDROID */, 1,
+                EGL14.EGL_NONE};
+        EGLConfig[] configs = new EGLConfig[1];
+        int[] num = new int[1];
+        EGL14.eglChooseConfig(eglDisplay, attribs, 0, configs, 0, 1, num, 0);
+        if (num[0] < 1) throw new RuntimeException("no EGL config");
+        eglContext = EGL14.eglCreateContext(eglDisplay, configs[0], EGL14.EGL_NO_CONTEXT,
+                new int[]{EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE}, 0);
+        eglSurface = EGL14.eglCreateWindowSurface(eglDisplay, configs[0], encoderSurface,
+                new int[]{EGL14.EGL_NONE}, 0);
+        if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
+            throw new RuntimeException("eglMakeCurrent");
+        }
+
+        program = buildProgram(VS, FS);
+        aPos = GLES20.glGetAttribLocation(program, "aPos");
+        aTex = GLES20.glGetAttribLocation(program, "aTex");
+        uTexMatrix = GLES20.glGetUniformLocation(program, "uTexMatrix");
+        uSliceX = GLES20.glGetUniformLocation(program, "uSliceX");
+        float[] q = {
+                -1f, -1f, 0f, 0f,
+                 1f, -1f, 1f, 0f,
+                -1f,  1f, 0f, 1f,
+                 1f,  1f, 1f, 1f};
+        quad = ByteBuffer.allocateDirect(q.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        quad.put(q).position(0);
+
+        int[] t = new int[1];
+        GLES20.glGenTextures(1, t, 0);
+        texId = t[0];
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId);
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+
+        camTexture = new SurfaceTexture(texId);
+        camTexture.setDefaultBufferSize(stripW, stripH);
+        camTexture.setOnFrameAvailableListener(new SurfaceTexture.OnFrameAvailableListener() {
+            public void onFrameAvailable(SurfaceTexture st) { onFrame(); }
+        }, gl);
+        camSurface = new Surface(camTexture);
+        if (watermark) {
+            try {
+                setupWatermark();
+            } catch (Throwable wmErr) {
+                watermark = false;
+                log("timestamp disabled: " + wmErr);
+            }
+        }
+        log("GL ready, camera buffer " + stripW + "x" + stripH);
+    }
+
+    private static int buildProgram(String vs, String fs) {
+        int v = compile(GLES20.GL_VERTEX_SHADER, vs);
+        int f = compile(GLES20.GL_FRAGMENT_SHADER, fs);
+        int p = GLES20.glCreateProgram();
+        GLES20.glAttachShader(p, v);
+        GLES20.glAttachShader(p, f);
+        GLES20.glLinkProgram(p);
+        int[] ok = new int[1];
+        GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0);
+        if (ok[0] == 0) throw new RuntimeException("link: " + GLES20.glGetProgramInfoLog(p));
+        return p;
+    }
+
+    private static int compile(int type, String src) {
+        int s = GLES20.glCreateShader(type);
+        GLES20.glShaderSource(s, src);
+        GLES20.glCompileShader(s);
+        int[] ok = new int[1];
+        GLES20.glGetShaderiv(s, GLES20.GL_COMPILE_STATUS, ok, 0);
+        if (ok[0] == 0) throw new RuntimeException("shader: " + GLES20.glGetShaderInfoLog(s));
+        return s;
+    }
+
+    /** Runs on the GL thread for every camera frame. */
+    private void onFrame() {
+        if (stopping || camTexture == null) return;
+        try {
+            camTexture.updateTexImage();
+        } catch (Exception e) {
+            log("updateTexImage: " + e);
+            return;
+        }
+        frames++;
+        lastFrameMs = System.currentTimeMillis();
+        if (frames == 1) {
+            log("first camera frame");
+            if (!paused) state = "recording";
+        }
+        long now = System.nanoTime();
+        long minGap = 1_000_000_000L / Math.max(1, fps) - 3_000_000L;
+        if (now - lastDrawNs < minGap) return;
+        lastDrawNs = now;
+
+        camTexture.getTransformMatrix(texMatrix);
+        GLES20.glViewport(0, 0, outW, outH);
+        GLES20.glClearColor(0f, 0f, 0f, 1f);
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+        GLES20.glUseProgram(program);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId);
+        GLES20.glUniformMatrix4fv(uTexMatrix, 1, false, texMatrix, 0);
+        quad.position(0);
+        GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 16, quad);
+        GLES20.glEnableVertexAttribArray(aPos);
+        quad.position(2);
+        GLES20.glVertexAttribPointer(aTex, 2, GLES20.GL_FLOAT, false, 16, quad);
+        GLES20.glEnableVertexAttribArray(aTex);
+
+        int hw = outW / 2, hh = outH / 2;
+        // GL viewport origin is bottom-left. Positions: TL, TR, BL, BR.
+        int[][] vp = {{0, hh}, {hw, hh}, {0, 0}, {hw, 0}};
+        for (int i = 0; i < 4; i++) {
+            GLES20.glViewport(vp[i][0], vp[i][1], hw, hh);
+            GLES20.glUniform1f(uSliceX, order[i] * 0.25f);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        }
+        if (watermark) {
+            try {
+                drawWatermark(vp, hw, hh);
+            } catch (Throwable t) {
+                watermark = false;
+                log("timestamp disabled: " + t);
+            }
+        }
+        EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, now);
+        EGL14.eglSwapBuffers(eglDisplay, eglSurface);
+    }
+
+    // ------------------------------------------------------------------ camera
+
+    private void openCamera(int id) throws Exception {
+        Class<?> avm = Class.forName("android.hardware.AVMCamera");
+        Object cam = null;
+        try {
+            Constructor<?> c = avm.getDeclaredConstructor(int.class);
+            c.setAccessible(true);
+            cam = c.newInstance(id);
+            Method open = avm.getDeclaredMethod("open");
+            open.setAccessible(true);
+            Object ok = open.invoke(cam);
+            if (ok instanceof Boolean && !((Boolean) ok)) {
+                throw new RuntimeException("AVMCamera.open() returned false");
+            }
+            log("camera " + id + " opened (constructor)");
+        } catch (NoSuchMethodException e) {
+            Method open = avm.getDeclaredMethod("open", int.class);
+            open.setAccessible(true);
+            cam = open.invoke(null, id);
+            if (cam == null) throw new RuntimeException("AVMCamera.open(" + id + ") returned null");
+            log("camera " + id + " opened (static factory)");
+        }
+        try {
+            Method m = avm.getDeclaredMethod("setCameraFps", int.class);
+            m.setAccessible(true);
+            m.invoke(cam, Math.max(fps, 15));
+        } catch (Throwable ignored) {}
+        Method add = avm.getDeclaredMethod("addPreviewSurface", Surface.class, int.class);
+        add.setAccessible(true);
+        add.invoke(cam, camSurface, surfaceMode);
+        Method start = avm.getDeclaredMethod("startPreview");
+        start.setAccessible(true);
+        start.invoke(cam);
+        camera = cam;
+        openedCameraId = id;
+        lastFrameMs = System.currentTimeMillis();
+        if (!paused) state = "waiting_camera";
+        log("camera " + id + " preview started, waiting for frames");
+    }
+
+    private void closeCamera() {
+        Object cam = camera;
+        camera = null;
+        if (cam == null) return;
+        String[] calls = {"stopPreview", "close"};
+        for (String name : calls) {
+            try {
+                Method m = cam.getClass().getDeclaredMethod(name);
+                m.setAccessible(true);
+                m.invoke(cam);
+            } catch (Throwable t) {
+                log(name + ": " + t);
+            }
+        }
+        try {
+            Method m = cam.getClass().getDeclaredMethod("removePreviewSurface", Surface.class, int.class);
+            m.setAccessible(true);
+            m.invoke(cam, camSurface, surfaceMode);
+        } catch (Throwable ignored) {}
+    }
+
+    /** If no frames arrive, reopen the camera; after repeated failures try the other panoramic id. */
+    private int reopenAttempts = 0;
+
+    private void checkCameraHealth() {
+        if (stopping || encoder == null || paused) {
+            lastFrameMs = Math.max(lastFrameMs, System.currentTimeMillis() - 5_000);
+            return;
+        }
+        long silence = System.currentTimeMillis() - lastFrameMs;
+        if (silence < 15_000) {
+            reopenAttempts = 0;
+            return;
+        }
+        reopenAttempts++;
+        final int nextId = (reopenAttempts % 3 == 0) ? (openedCameraId == 0 ? 1 : 0) : Math.max(openedCameraId, cameraId);
+        log("no camera frames for " + silence / 1000 + "s, reopening camera " + nextId
+                + " (attempt " + reopenAttempts + ")");
+        if (!paused) state = "waiting_camera";
+        gl.post(new Runnable() {
+            public void run() {
+                closeCamera();
+                try {
+                    openCamera(nextId);
+                } catch (Throwable t) {
+                    lastError = "camera open failed: " + t;
+                    log(lastError);
+                    lastFrameMs = System.currentTimeMillis();
+                }
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ housekeeping
+
+    private void housekeepingLoop() {
+        long lastClean = 0;
+        while (!stopping) {
+            try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
+            if (!paused && segmentStartMs > 0
+                    && System.currentTimeMillis() - segmentStartMs >= segmentSec * 1000L
+                    && !rotatePending) {
+                rotatePending = true;
+                requestKeyFrame();
+            }
+            checkCameraHealth();
+            if (System.currentTimeMillis() - lastClean > 30_000) {
+                lastClean = System.currentTimeMillis();
+                try { enforceStorageCap(); } catch (Throwable t) { log("cleanup: " + t); }
+            }
+            writeStatusFile();
+        }
+    }
+
+    private void enforceStorageCap() {
+        File root = new File(outDir, "Recordings");
+        List<File> files = new ArrayList<File>();
+        collect(root, files);
+        long total = 0;
+        for (File f : files) total += f.length();
+        List<File> kept = new ArrayList<File>();
+        collect(new File(outDir, "Saved"), kept);
+        collect(new File(outDir, "Events"), kept);
+        for (File f : kept) total += f.length();
+        Collections.sort(files, new Comparator<File>() {
+            public int compare(File a, File b) { return Long.compare(a.lastModified(), b.lastModified()); }
+        });
+        long minFree = minFreeBytes;
+        long free;
+        try {
+            StatFs fs = new StatFs(outDir);
+            free = fs.getAvailableBytes();
+        } catch (Exception e) {
+            free = Long.MAX_VALUE;
+        }
+        for (File f : files) {
+            if (total <= capBytes && free >= minFree) break;
+            if (f.getAbsolutePath().equals(currentFile)) continue;
+            long len = f.length();
+            if (f.delete()) {
+                total -= len;
+                free += len;
+                log("rotated out " + f.getName());
+                File parent = f.getParentFile();
+                String[] left = parent.list();
+                if (left != null && left.length == 0) parent.delete();
+            }
+        }
+    }
+
+    private static void collect(File dir, List<File> out) {
+        File[] list = dir.listFiles();
+        if (list == null) return;
+        for (File f : list) {
+            if (f.isDirectory()) collect(f, out);
+            else if (f.getName().endsWith(".mp4")) out.add(f);
+        }
+    }
+
+    private String statusJson() {
+        return "{\"ver\":" + Proto.VERSION + ",\"pid\":" + android.os.Process.myPid()
+                + ",\"state\":\"" + state + "\",\"paused\":" + paused
+                + ",\"file\":\"" + esc(currentFile) + "\",\"frames\":" + frames
+                + ",\"encoded\":" + encodedFrames + ",\"lastFrameMs\":" + lastFrameMs
+                + ",\"segStart\":" + segmentStartMs + ",\"events\":" + eventCount
+                + ",\"lastEventMs\":" + lastEventMs + ",\"gps\":" + (locMs > 0 && System.currentTimeMillis() - locMs < 10_000)
+                + ",\"camera\":" + openedCameraId + ",\"size\":\"" + outW + "x" + outH
+                + "\",\"error\":\"" + esc(lastError) + "\",\"now\":" + System.currentTimeMillis() + "}";
+    }
+
+    private static String esc(String s) {
+        return s == null ? "" : s.replace("\\", "\\\\").replace("\"", "'");
+    }
+
+    private void writeStatusFile() {
+        try {
+            File f = new File(outDir, ".status.json");
+            OutputStream os = new FileOutputStream(f);
+            os.write(statusJson().getBytes("UTF-8"));
+            os.close();
+            f.setReadable(true, false);
+        } catch (Exception ignored) {}
+    }
+
+    // ------------------------------------------------------------------ control
+
+    private void controlLoop(ServerSocket server) {
+        while (!stopping) {
+            Socket s = null;
+            try {
+                s = server.accept();
+                s.setSoTimeout(3000);
+                BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), "UTF-8"));
+                String line = in.readLine();
+                String reply = handle(line == null ? "" : line.trim());
+                OutputStream os = s.getOutputStream();
+                os.write((reply + "\n").getBytes("UTF-8"));
+                os.flush();
+            } catch (Exception e) {
+                if (!stopping) log("control: " + e);
+            } finally {
+                try { if (s != null) s.close(); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    private String handle(String cmd) {
+        if (cmd.equals("STATUS")) return statusJson();
+        String[] p = cmd.split(" ", 2);
+        if (p.length < 2 || token.isEmpty() || !p[1].split(" ")[0].equals(token)) return "{\"error\":\"denied\"}";
+        if (p[0].equals("LOC")) {
+            // LOC <token> lat lon speedKmh
+            String[] a = p[1].split(" ");
+            if (a.length >= 4) {
+                try {
+                    lat = Double.parseDouble(a[1]);
+                    lon = Double.parseDouble(a[2]);
+                    speedKmh = Float.parseFloat(a[3]);
+                    locMs = System.currentTimeMillis();
+                } catch (NumberFormatException ignored) {}
+            }
+            return "{\"ok\":true}";
+        }
+        if (p[0].equals("EVENT")) {
+            String[] a = p[1].split(" ");
+            onEvent(a.length > 1 ? a[1] : "impact");
+            return statusJson();
+        }
+        if (p[0].equals("PAUSE")) {
+            paused = true;
+            state = "paused";
+            synchronized (muxLock) { closeMuxerLocked(); }
+            log("paused");
+            return statusJson();
+        }
+        if (p[0].equals("RESUME")) {
+            paused = false;
+            state = frames > 0 ? "recording" : "waiting_camera";
+            requestKeyFrame();
+            log("resumed");
+            return statusJson();
+        }
+        if (p[0].equals("STOP")) {
+            log("stop requested");
+            new Thread(new Runnable() {
+                public void run() { shutdown(); }
+            }).start();
+            return "{\"state\":\"stopping\"}";
+        }
+        return "{\"error\":\"unknown command\"}";
+    }
+
+    private void shutdown() {
+        stopping = true;
+        synchronized (muxLock) { closeMuxerLocked(); }
+        try {
+            gl.post(new Runnable() { public void run() { closeCamera(); } });
+            Thread.sleep(800);
+        } catch (Exception ignored) {}
+        try { encoder.stop(); encoder.release(); } catch (Exception ignored) {}
+        state = "stopped";
+        writeStatusFile();
+        log("daemon stopped");
+        System.exit(0);
+    }
+}
