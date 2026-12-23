@@ -50,39 +50,51 @@ final class Gauges {
 
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight();
-            float size = Math.min(w, h * 1.25f) * 0.86f;
-            float stroke = size * 0.06f;
+            // Two separate zones, nothing drawn on top of anything else:
+            // the speed arc in the top ~78%, the gear row in its own strip below it.
+            float gearH = h * 0.2f;
+            float arcH = h - gearH;
+            // A 240-degree arc is 1.5 radii tall (top to its two ends).
+            float stroke = Math.max(6, Math.min(w, arcH) * 0.045f);
+            float rad = Math.min(w * 0.36f, (arcH - stroke * 2) / 1.5f);
+            float cx = w / 2, cy = stroke + rad;
             track.setStrokeWidth(stroke);
             arc.setStrokeWidth(stroke);
-            float cx = w / 2, cy = h * 0.52f;
-            RectF r = new RectF(cx - size / 2 + stroke, cy - size / 2 + stroke, cx + size / 2 - stroke, cy + size / 2 - stroke);
-            c.drawArc(r, 135, 270, false, track);
+            RectF r = new RectF(cx - rad, cy - rad, cx + rad, cy + rad);
+            c.drawArc(r, 150, 240, false, track);
             if (!Double.isNaN(speed)) {
                 float frac = (float) Math.min(1, speed / 180.0);
-                if (frac > 0) c.drawArc(r, 135, 270 * frac, false, arc);
+                if (frac > 0.005f) c.drawArc(r, 150, 240 * frac, false, arc);
             }
-            big.setTextSize(size * 0.3f);
-            c.drawText(Double.isNaN(speed) ? "—" : String.valueOf(Math.round(speed)), cx, cy + size * 0.08f, big);
-            small.setTextSize(size * 0.075f);
-            c.drawText("km/h", cx, cy + size * 0.19f, small);
+            big.setTextSize(rad * 0.62f);
+            c.drawText(Double.isNaN(speed) ? "—" : String.valueOf(Math.round(speed)), cx, cy + rad * 0.2f, big);
+            small.setTextSize(rad * 0.16f);
+            c.drawText("km/h", cx, cy + rad * 0.48f, small);
 
-            // gear row
+            // gear row: the current gear in a filled pill, the others dimmed
             String[] gears = {"P", "R", "N", "D"};
-            float gy = cy + size * 0.42f, step = size * 0.14f;
+            float gy = h - gearH / 2;
+            float ts = Math.min(gearH * 0.5f, rad * 0.24f);
+            float step = ts * 2.1f;
             float gx = cx - step * 1.5f;
-            gearOn.setTextSize(size * 0.1f);
-            gearOff.setTextSize(size * 0.1f);
+            gearOn.setTextSize(ts);
+            gearOff.setTextSize(ts);
+            gearOn.setColor(android.graphics.Color.BLACK);
+            Paint pill = paint(Ui.ACCENT);
+            Paint.FontMetrics fm = gearOn.getFontMetrics();
+            float base = gy - (fm.ascent + fm.descent) / 2;
             for (int i = 0; i < 4; i++) {
                 boolean on = gear == i + 1 || (i == 3 && (gear == 5 || gear == 6));
-                c.drawText(gears[i], gx + i * step, gy, on ? gearOn : gearOff);
+                float x = gx + i * step;
+                if (on) {
+                    float pw = ts * 0.85f, ph = ts * 0.78f;
+                    c.drawRoundRect(new RectF(x - pw, gy - ph, x + pw, gy + ph), ph, ph, pill);
+                    String label = gear == 5 ? "M" : gear == 6 ? "S" : gears[i];
+                    c.drawText(label, x, base, gearOn);
+                } else {
+                    c.drawText(gears[i], x, base, gearOff);
+                }
             }
-            // pedal bars on the sides
-            float bh = size * 0.36f, bw = size * 0.035f, by = cy + size * 0.18f;
-            Paint bg = paint(Ui.CARD_2);
-            c.drawRoundRect(new RectF(cx - size * 0.45f, by - bh, cx - size * 0.45f + bw, by), bw, bw, bg);
-            c.drawRoundRect(new RectF(cx + size * 0.45f - bw, by - bh, cx + size * 0.45f, by), bw, bw, bg);
-            if (accel > 0) c.drawRoundRect(new RectF(cx + size * 0.45f - bw, by - bh * accel / 100f, cx + size * 0.45f, by), bw, bw, paint(Ui.GREEN));
-            if (brake > 0) c.drawRoundRect(new RectF(cx - size * 0.45f, by - bh * brake / 100f, cx - size * 0.45f + bw, by), bw, bw, paint(Ui.RED));
         }
     }
 
