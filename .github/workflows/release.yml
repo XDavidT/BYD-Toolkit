@@ -1,0 +1,77 @@
+name: Release
+
+# Builds, signs and publishes a GitHub Release whenever the version in AndroidManifest.xml
+# changes on main (or when run by hand). The app's auto-update installs these releases.
+on:
+  push:
+    branches: [main]
+    paths: [AndroidManifest.xml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver=$(grep -o 'android:versionName="[^"]*"' AndroidManifest.xml | cut -d'"' -f2)
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          if gh release view "v$ver" >/dev/null 2>&1; then
+            echo "Release v$ver already exists, nothing to do."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Android build tools
+        if: steps.v.outputs.skip == 'false'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q aapt dalvik-exchange zipalign apksigner android-sdk-platform-23
+
+      - name: Restore signing key
+        if: steps.v.outputs.skip == 'false'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Secret KEYSTORE_BASE64 is missing. Add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          mkdir -p keystore
+          echo "$KEYSTORE_BASE64" | base64 -d > keystore/bydtoolkit.jks
+
+      - name: Build and sign
+        if: steps.v.outputs.skip == 'false'
+        env:
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_PASS" ]; then
+            echo "::error::Secret KEYSTORE_PASSWORD is missing."
+            exit 1
+          fi
+          bash ./build.sh
+          # Only the original key can update the installed app: refuse anything else.
+          apksigner verify --print-certs build/BydToolkit.apk | grep -q "SHA-256 digest: d77c85332fca9bd63baf9f82bd27cb1c036ffaa68c707654c83579c748cba7e5" \
+            || { echo "::error::APK is not signed with the BYD Toolkit key."; exit 1; }
+          cp build/BydToolkit.apk "BydToolkit-${{ steps.v.outputs.version }}.apk"
+
+      - name: Publish release
+        if: steps.v.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ steps.v.outputs.version }}" "BydToolkit-${{ steps.v.outputs.version }}.apk" \
+            --target "$GITHUB_SHA" --title "BYD Toolkit ${{ steps.v.outputs.version }}" --generate-notes
+
+      - name: Remove signing key
+        if: always()
+        run: rm -f keystore/bydtoolkit.jks
