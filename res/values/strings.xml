@@ -229,4 +229,7 @@
     <string name="light_headlamp">Headlights</string>
     <string name="light_pressure_supply">Brake pressure supply</string>
     <string name="warn_unclear">unclear reading</string>
+    <string name="pref_cat_experiments">Experiments</string>
+    <string name="pref_parking_test">Parking wake test</string>
+    <string name="pref_parking_test_sum">After the car is switched off, writes one line a minute to a log so we can see how long the multimedia unit keeps running by itself. Uses no extra power. Send a diagnostics report at the next start.</string>
 </resources>

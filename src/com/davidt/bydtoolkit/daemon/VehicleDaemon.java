@@ -106,6 +106,10 @@ public final class VehicleDaemon {
             error = "context: " + t;
             log(error);
         }
+        // Parking wake test: one log line a minute while the app's setting is on.
+        ParkingTest.start(ctx, new ParkingTest.Reader() {
+            public String read() { return parkingValues(); }
+        });
         Thread poll = new Thread(new Runnable() { public void run() { pollLoop(); } }, "poll");
         poll.setDaemon(true);
         poll.start();
@@ -435,6 +439,18 @@ public final class VehicleDaemon {
         put(j, "chargeRestH", rh);
         put(j, "chargeRestM", rm);
         put(j, "chargeAddedKwh", num(get("charging", "getChargingCapacity"), 0.05, 500));
+    }
+
+    /** Short vehicle values for the parking test log. */
+    private String parkingValues() {
+        if (!"ok".equals(state)) return "car=" + state;
+        double v12 = num(get("ota", "getBatteryPowerVoltage"), 5, 20);
+        double soc = num(get("statistic", "getElecPercentageValue"), 0, 100);
+        Object power = get("bodywork", "getPowerLevel");
+        return String.format(Locale.US, "v12=%s soc=%s power=%s",
+                Double.isNaN(v12) ? "-" : String.format(Locale.US, "%.1f", v12),
+                Double.isNaN(soc) ? "-" : String.valueOf(Math.round(soc)),
+                power instanceof Number ? String.valueOf(power) : "-");
     }
 
     private static void put(StringBuilder j, String key, double v) {

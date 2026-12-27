@@ -228,4 +228,7 @@
     <string name="light_headlamp">פנסים</string>
     <string name="light_pressure_supply">אספקת לחץ לבלמים</string>
     <string name="warn_unclear">קריאה לא ברורה</string>
+    <string name="pref_cat_experiments">ניסויים</string>
+    <string name="pref_parking_test">בדיקת ער בחנייה</string>
+    <string name="pref_parking_test_sum">אחרי כיבוי הרכב, רושם שורה ביומן כל דקה כדי לראות כמה זמן מחשב המולטימדיה ממשיך לפעול לבד. לא צורך חשמל נוסף. בהנעה הבאה שולחים דוח תקלה.</string>
 </resources>

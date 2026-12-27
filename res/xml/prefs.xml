@@ -56,4 +56,8 @@
             android:title="@string/pref_auto_update" android:summary="@string/pref_auto_update_sum" />
         <Preference android:key="check_update" android:title="@string/pref_check_update" />
     </PreferenceCategory>
+    <PreferenceCategory android:title="@string/pref_cat_experiments">
+        <CheckBoxPreference android:key="parking_test" android:defaultValue="false"
+            android:title="@string/pref_parking_test" android:summary="@string/pref_parking_test_sum" />
+    </PreferenceCategory>
 </PreferenceScreen>

@@ -74,6 +74,10 @@ public class SettingsActivity extends PreferenceActivity
     }
 
     @Override public void onSharedPreferenceChanged(SharedPreferences p, String key) {
+        if (key.equals("parking_test")) {
+            ParkingFiles.syncFlag(this);
+            return;
+        }
         if (key.startsWith("_") || key.startsWith("r2_") || key.startsWith("share_")
                 || key.equals("recording_enabled") || key.equals("auto_start") || key.equals("tyre_unit")
                 || key.equals("auto_update")) return;

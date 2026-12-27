@@ -66,8 +66,10 @@ public class RecorderService extends Service {
             String a = i.getAction();
             if ("com.byd.action.ACC_OFF".equals(a)) {
                 accOff = true;
+                ParkingFiles.writeAcc(false);
             } else if ("com.byd.action.ACC_ON".equals(a)) {
                 accOff = false;
+                ParkingFiles.writeAcc(true);
                 checkForUpdate();
             }
             kick();
@@ -86,6 +88,8 @@ public class RecorderService extends Service {
         f.addAction("com.byd.action.ACC_ON");
         f.addAction("com.byd.action.ACC_OFF");
         registerReceiver(accReceiver, f);
+        if (!new java.io.File(ParkingFiles.ACC).isFile()) ParkingFiles.writeAcc(true);
+        ParkingFiles.syncFlag(this);
         startForeground(NOTIF_ID, buildNotification(getString(R.string.state_starting)));
         bg.post(tick);
         setupSensors();

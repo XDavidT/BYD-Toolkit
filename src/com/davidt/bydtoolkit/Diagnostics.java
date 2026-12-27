@@ -112,6 +112,12 @@ final class Diagnostics {
             else put(z, "vehicle-report.txt", "vehicle report not available: " + rep);
             put(z, "recordings.txt", recordings());
             put(z, "app-logcat.txt", exec(new String[]{"logcat", "-d", "-t", "3000", "--pid=" + android.os.Process.myPid()}));
+            File pl = new File(ParkingFiles.LOG);
+            if (pl.isFile() || new File(ParkingFiles.LOG + ".1").isFile()) {
+                put(z, "parking-summary.txt", parkingSummary());
+                tail(z, "parking.log.1", new File(ParkingFiles.LOG + ".1"));
+                tail(z, "parking.log", pl);
+            }
             File adb = Daemon.adbLogFile(a);
             if (adb.isFile()) tail(z, "adb.log", adb);
             File[] crashes = CrashLog.dir(a).listFiles();
@@ -152,6 +158,55 @@ final class Diagnostics {
                 .append(", storage low: ").append(Daemon.storageLow()).append('\n');
         s.append("bmmcamera.jar: ").append(new File("/system/framework/bmmcamera.jar").isFile()).append('\n');
         return s.toString();
+    }
+
+    /** How long the unit kept running after each ignition off, and where it slept. */
+    static String parkingSummary() {
+        java.util.List<String> lines = new java.util.ArrayList<String>();
+        for (String name : new String[]{ParkingFiles.LOG + ".1", ParkingFiles.LOG}) {
+            try {
+                java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(name));
+                String l;
+                while ((l = r.readLine()) != null) lines.add(l);
+                r.close();
+            } catch (Exception ignored) {}
+        }
+        StringBuilder out = new StringBuilder("Parking wake test summary\n");
+        String offStart = null, lastOff = null;
+        int offLines = 0, sleeps = 0;
+        long maxGap = 0;
+        for (String l : lines) {
+            if (l.length() < 19) continue;
+            String t = l.substring(0, 19);
+            boolean off = l.contains("acc=off");
+            long gw = field(l, "gapWall="), gu = field(l, "gapUp=");
+            if (off) {
+                if (offStart == null) { offStart = t; offLines = 0; sleeps = 0; maxGap = 0; }
+                lastOff = t;
+                offLines++;
+                if (gw > maxGap) maxGap = gw;
+                if (gw >= 0 && gu >= 0 && gw - gu > 30) sleeps++;
+            } else if (offStart != null) {
+                out.append(String.format(Locale.US, "ignition off %s: last line while off %s (%d lines, longest gap %ds, %d sleep gaps)%n",
+                        offStart, lastOff, offLines, maxGap, sleeps));
+                offStart = null;
+            }
+        }
+        if (offStart != null) {
+            out.append(String.format(Locale.US, "ignition off %s: last line while off %s (%d lines, longest gap %ds, %d sleep gaps), then the log ends%n",
+                    offStart, lastOff, offLines, maxGap, sleeps));
+        }
+        if (lines.isEmpty()) out.append("no log yet\n");
+        out.append("(a sleep gap = wall-clock gap more than 30 s longer than the uptime gap: the CPU was suspended)\n");
+        return out.toString();
+    }
+
+    private static long field(String line, String key) {
+        int i = line.indexOf(key);
+        if (i < 0) return -1;
+        int j = i + key.length(), k = j;
+        while (k < line.length() && Character.isDigit(line.charAt(k))) k++;
+        try { return Long.parseLong(line.substring(j, k)); } catch (Exception e) { return -1; }
     }
 
     /** All settings, with keys and tokens replaced. */
