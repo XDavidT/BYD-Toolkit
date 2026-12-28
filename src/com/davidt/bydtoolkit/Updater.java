@@ -84,11 +84,28 @@ final class Updater {
                 return new Result(c.getString(R.string.update_rejected, bad), false);
             }
             apk.setReadable(true, false);
-            // Run detached: installing stops this app's process, so the shell must not depend on it.
-            String cmd = "nohup sh -c 'sleep 2; pm install -r \"" + apk.getAbsolutePath() + "\" > "
-                    + Daemon.OUT_DIR + "/update/install.log 2>&1' > /dev/null 2>&1 < /dev/null & echo started";
-            String out = new AdbClient(c).shell("127.0.0.1", Daemon.adbPort(c), cmd, 30_000);
-            log(c, "installing " + tag + ": " + out);
+            // Install the way adb itself does: copy to the shell's own temp folder, then pm install,
+            // and wait for the answer. On success Android stops this app and starts the new version,
+            // so this call may never return; on failure we get pm's reason and show it.
+            String tmp = "/data/local/tmp/bydtk-update.apk";
+            String log = Daemon.OUT_DIR + "/update/install.log";
+            String cmd = "cp \"" + apk.getAbsolutePath() + "\" " + tmp + " && chmod 644 " + tmp
+                    + " && pm install -r " + tmp + " > " + log + " 2>&1; echo \"exit=$?\" >> " + log
+                    + "; cat " + log + "; rm -f " + tmp;
+            log(c, "installing " + tag);
+            String out;
+            try {
+                out = new AdbClient(c).shell("127.0.0.1", Daemon.adbPort(c), cmd, 30_000, 180_000);
+            } catch (Exception e) {
+                out = "adb: " + e.getMessage();
+            }
+            out = out == null ? "" : out.trim();
+            log(c, "install " + tag + ": " + out);
+            if (!out.contains("Success")) {
+                String reason = out.isEmpty() ? "no answer from pm" : out.replace("\n", " ");
+                if (reason.length() > 200) reason = reason.substring(0, 200);
+                return new Result(c.getString(R.string.update_install_failed, tag, reason, apk.getAbsolutePath()), false);
+            }
             return new Result(c.getString(R.string.update_installing, tag), true);
         } finally {
             running = false;

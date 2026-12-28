@@ -53,6 +53,11 @@ public final class AdbClient {
 
     /** Runs one shell command and returns its output. Waits up to authWaitMs for the user to allow debugging. */
     public String shell(String host, int port, String command, int authWaitMs) throws Exception {
+        return shell(host, port, command, authWaitMs, 15_000);
+    }
+
+    /** Same, with a longer wait for output, for commands that take time (an app install). */
+    public String shell(String host, int port, String command, int authWaitMs, int readTimeoutMs) throws Exception {
         KeyPair kp = loadOrCreateKey();
         Socket s = new Socket();
         s.connect(new InetSocketAddress(host, port), 3000);
@@ -79,7 +84,7 @@ public final class AdbClient {
                     throw new IOException("ADB authorization refused");
                 }
             }
-            s.setSoTimeout(15_000);
+            s.setSoTimeout(readTimeoutMs);
 
             int localId = 1;
             send(out, A_OPEN, localId, 0, ("shell:" + command + "\0").getBytes("UTF-8"));

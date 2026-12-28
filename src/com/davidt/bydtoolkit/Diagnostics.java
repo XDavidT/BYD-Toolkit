@@ -118,6 +118,8 @@ final class Diagnostics {
                 tail(z, "parking.log.1", new File(ParkingFiles.LOG + ".1"));
                 tail(z, "parking.log", pl);
             }
+            File il = new File(Daemon.OUT_DIR, "update/install.log");
+            if (il.isFile()) tail(z, "update-install.log", il);
             File adb = Daemon.adbLogFile(a);
             if (adb.isFile()) tail(z, "adb.log", adb);
             File[] crashes = CrashLog.dir(a).listFiles();
