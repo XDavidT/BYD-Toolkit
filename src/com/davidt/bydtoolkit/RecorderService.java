@@ -210,7 +210,7 @@ public class RecorderService extends Service {
                 lastLaunchMs = now;
                 publish("connecting", null);
                 try {
-                    Daemon.launch(this, accOff, interactiveLaunch ? 90_000 : 30_000);
+                    Daemon.launch(this, false, interactiveLaunch ? 90_000 : 30_000);
                     lastError = "";
                     lastErrorKind = "";
                 } catch (Exception e) {
@@ -228,9 +228,8 @@ public class RecorderService extends Service {
             }
         }
 
-        boolean paused = st.optBoolean("paused", false);
-        if (accOff && !paused) Daemon.pause(this);
-        if (!accOff && paused) Daemon.resume(this);
+        // Parking is handled by the recorder itself (car data + the ignition file written above):
+        // continuous while driving, parking mode or cameras off while parked.
         String state = st.optString("state", "unknown");
         String err = st.optString("error", "");
         if (!err.isEmpty()) lastError = err;
@@ -256,6 +255,9 @@ public class RecorderService extends Service {
         if ("recording".equals(state)) return c.getString(R.string.state_recording);
         if ("waiting_camera".equals(state)) return c.getString(R.string.state_waiting_camera);
         if ("paused".equals(state)) return c.getString(R.string.state_paused);
+        if ("sentry".equals(state)) return c.getString(R.string.state_sentry);
+        if ("sentry_rec".equals(state)) return c.getString(R.string.state_sentry_rec);
+        if ("parked".equals(state)) return c.getString(R.string.state_parked);
         if ("connecting".equals(state) || "starting".equals(state)) return c.getString(R.string.state_starting);
         if ("error".equals(state)) return c.getString(R.string.state_error);
         return c.getString(R.string.state_stopped);
@@ -466,7 +468,8 @@ public class RecorderService extends Service {
             paint.setColor(Color.argb(150, 0, 0, 0));
             c.drawCircle(r, r, r, paint);
             int color;
-            if ("recording".equals(state)) color = blink ? Color.rgb(255, 59, 48) : Color.rgb(200, 30, 30);
+            if ("recording".equals(state) || "sentry_rec".equals(state)) color = blink ? Color.rgb(255, 59, 48) : Color.rgb(200, 30, 30);
+            else if ("sentry".equals(state)) color = Color.rgb(10, 132, 255);
             else if ("error".equals(state)) color = Color.rgb(255, 149, 0);
             else if ("paused".equals(state) || "stopped".equals(state)) color = Color.rgb(140, 140, 140);
             else color = Color.rgb(255, 204, 0);

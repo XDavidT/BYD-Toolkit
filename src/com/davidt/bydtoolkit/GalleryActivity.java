@@ -211,6 +211,11 @@ public class GalleryActivity extends Activity {
             if (mode == 0) collect(new File(root, "Recordings"), out);
             if (mode != 2) collect(new File(root, "Saved"), out);
             if (mode != 1) collect(new File(root, "Events"), out);
+            if (mode == 2) { // parking-mode clips count as events too
+                List<File> rec = new ArrayList<File>();
+                collect(new File(root, "Recordings"), rec);
+                for (File f : rec) if (isParking(f)) out.add(f);
+            }
         }
         Collections.sort(out, new Comparator<File>() {
             @Override public int compare(File a, File b) { return b.getName().compareTo(a.getName()); }
@@ -434,6 +439,11 @@ public class GalleryActivity extends Activity {
         }
     }
 
+    static final int PARKING = Color.rgb(100, 170, 255);
+
+    /** A clip that parking mode recorded because something moved near the car. */
+    static boolean isParking(File f) { return f.getName().contains("_P"); }
+
     static final int THUMB_W = 224, THUMB_H = 168; // dp, 4:3 like the 2x2 recording
 
     /** One clip: the picture with its start time on it, and a tag for event or saved clips. */
@@ -464,9 +474,10 @@ public class GalleryActivity extends Activity {
         info.addView(Ui.text(this, getString(R.string.minutes_short, mins), 13, Color.argb(220, 255, 255, 255)));
         c.addView(info, new FrameLayout.LayoutParams(dp(THUMB_W), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         // event / saved tag in the top corner
-        int mark = isEvent(f) ? Ui.AMBER : isSaved(f) ? Ui.GREEN : 0;
+        int mark = isEvent(f) ? Ui.AMBER : isSaved(f) ? Ui.GREEN : isParking(f) ? PARKING : 0;
         if (mark != 0) {
-            TextView tag = Ui.bold(this, getString(isEvent(f) ? R.string.event_badge : R.string.saved_badge), 13, Color.BLACK);
+            TextView tag = Ui.bold(this, getString(isEvent(f) ? R.string.event_badge : isSaved(f) ? R.string.saved_badge
+                    : R.string.parking_badge), 13, Color.BLACK);
             tag.setBackground(Ui.round(this, mark, 10, 0));
             tag.setPadding(dp(10), dp(2), dp(10), dp(2));
             FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
@@ -518,7 +529,7 @@ public class GalleryActivity extends Activity {
 
     static Date parseStart(File f) {
         try {
-            return new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).parse(f.getName().replace(".mp4", ""));
+            return new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).parse(f.getName().substring(0, 15));
         } catch (Exception e) {
             return new Date(f.lastModified());
         }

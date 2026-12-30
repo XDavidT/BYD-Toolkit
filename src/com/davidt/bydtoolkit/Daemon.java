@@ -177,7 +177,23 @@ public final class Daemon {
         return "out=" + OUT_DIR + " pct=" + pct + " token=" + token(c) + " seg=" + seg + " capmb=" + capMb
                 + " w=" + w + " h=" + h + " fps=" + fps + " br=" + br + " cam=" + cam
                 + " order=" + order + " paused=" + (paused ? "1" : "0")
-                + " minfreemb=" + minFreeMb + " wm=" + (p.getBoolean("watermark", true) ? "1" : "0");
+                + " minfreemb=" + minFreeMb + " wm=" + (p.getBoolean("watermark", true) ? "1" : "0")
+                + sentryArgs(p);
+    }
+
+    /** Parking mode settings for the recorder. Camera choices are by mosaic position: front, rear, left, right. */
+    static String sentryArgs(SharedPreferences p) {
+        java.util.Set<String> cams = p.getStringSet("sentry_cams", null);
+        StringBuilder m = new StringBuilder();
+        for (String k : new String[]{"front", "rear", "left", "right"}) m.append(cams == null || cams.contains(k) ? '1' : '0');
+        String sens = p.getString("sentry_sensitivity", "medium");
+        return " sentry=" + (p.getBoolean("sentry_enabled", true) ? "1" : "0")
+                + " sens=" + ("low".equals(sens) ? 0 : "high".equals(sens) ? 2 : 1)
+                + " scams=" + m
+                + " minsoc=" + p.getString("sentry_min_soc", "20").replaceAll("[^0-9]", "")
+                + " minv12=" + p.getString("sentry_min_v12", "11.8").replaceAll("[^0-9.]", "")
+                + " maxh=" + p.getString("sentry_max_hours", "24").replaceAll("[^0-9]", "")
+                + " parkmin=" + p.getString("park_after_min", "5").replaceAll("[^0-9]", "");
     }
 
     /** Starts the daemon through the car's ADB. Blocking; run off the main thread. */

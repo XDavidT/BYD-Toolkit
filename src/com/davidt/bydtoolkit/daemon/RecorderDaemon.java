@@ -76,6 +76,42 @@ public final class RecorderDaemon {
     private boolean watermark = true;
     private static final String[] QUAD_LABELS = {"FRONT", "REAR", "LEFT", "RIGHT"};
 
+    // ---- parking / sentry config (key=value args) ----
+    private boolean sentryOn = true;
+    private int sentrySens = 1; // 0 low, 1 medium, 2 high
+    private final boolean[] sentryCams = {true, true, true, true}; // per mosaic position TL, TR, BL, BR
+    private int minSoc = 20;
+    private double minV12 = 11.8;
+    private int maxParkHours = 24;
+    private int parkAfterMin = 5;
+    private int preSec = 8, postSec = 10;
+
+    // ---- parking state ----
+    static final int DRIVE = 0, SENTRY = 1, PARKED_OFF = 2;
+    private volatile int mode = DRIVE;
+    private volatile long parkedSince = 0;
+    private volatile String parkReason = "", stopReason = "";
+    private volatile long motionUntilMs = 0;
+    private volatile int sentryClips = 0;
+    private volatile String motionCams = "";
+    private volatile double lastSoc = Double.NaN, lastV12 = Double.NaN, parkSoc = Double.NaN;
+    private volatile long lastMoveMs = System.currentTimeMillis();
+    private volatile boolean muxerIsParking = false;
+    private Motion motion;
+    private long lastMotionCheck = 0;
+    private int fbo = 0, fboTex = 0;
+    private static final int MW = 160, MH = 120;
+    private ByteBuffer motionBuf;
+    private byte[] motionBytes;
+
+    /** Encoded frames kept while parked and idle, so a motion clip starts some seconds before the motion. */
+    private static final class Sample {
+        byte[] data;
+        long pts;
+        int flags;
+    }
+    private final ArrayList<Sample> preroll = new ArrayList<Sample>();
+
     // ---- state ----
     private volatile String state = "starting";
     private volatile String lastError = "";
@@ -166,6 +202,16 @@ public final class RecorderDaemon {
         if (m.containsKey("paused")) paused = "1".equals(m.get("paused"));
         if (m.containsKey("minfreemb")) minFreeBytes = Long.parseLong(m.get("minfreemb")) * 1024L * 1024L;
         if (m.containsKey("wm")) watermark = "1".equals(m.get("wm"));
+        if (m.containsKey("sentry")) sentryOn = "1".equals(m.get("sentry"));
+        if (m.containsKey("sens")) sentrySens = Integer.parseInt(m.get("sens"));
+        if (m.containsKey("scams") && m.get("scams").length() == 4) {
+            for (int i = 0; i < 4; i++) sentryCams[i] = m.get("scams").charAt(i) == '1';
+        }
+        if (m.containsKey("minsoc")) minSoc = Integer.parseInt(m.get("minsoc"));
+        if (m.containsKey("minv12")) minV12 = Double.parseDouble(m.get("minv12"));
+        if (m.containsKey("maxh")) maxParkHours = Integer.parseInt(m.get("maxh"));
+        if (m.containsKey("parkmin")) parkAfterMin = Math.max(1, Integer.parseInt(m.get("parkmin")));
+        if (m.containsKey("pre")) preSec = Math.max(2, Integer.parseInt(m.get("pre")));
     }
 
     private void run(String[] args) throws Exception {
@@ -216,6 +262,11 @@ public final class RecorderDaemon {
         }, "housekeeping");
         housekeeping.setDaemon(true);
         housekeeping.start();
+        Thread pk = new Thread(new Runnable() {
+            public void run() { parkingLoop(); }
+        }, "parking");
+        pk.setDaemon(true);
+        pk.start();
 
         Looper.loop();
     }
@@ -283,16 +334,34 @@ public final class RecorderDaemon {
                 boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
                 if (!config && info.size > 0 && buf != null && outFormat != null) {
                     synchronized (muxLock) {
-                        if (key && (muxer == null || rotatePending) && !paused) {
-                            closeMuxerLocked();
-                            openMuxerLocked();
-                            rotatePending = false;
+                        boolean parking = mode == SENTRY;
+                        boolean want = !paused && (mode == DRIVE || (parking && System.currentTimeMillis() < motionUntilMs));
+                        if (muxer != null && (!want || muxerIsParking != parking)) closeMuxerLocked();
+                        if (want) {
+                            if (muxer == null && !preroll.isEmpty()) {
+                                // starts with a key frame: open now and write the seconds before
+                                openMuxerLocked(parking, preroll.get(0).pts);
+                                MediaCodec.BufferInfo bi = new MediaCodec.BufferInfo();
+                                for (Sample sm : preroll) {
+                                    bi.set(0, sm.data.length, sm.pts, sm.flags);
+                                    muxer.writeSampleData(muxerTrack, ByteBuffer.wrap(sm.data), bi);
+                                    encodedFrames++;
+                                }
+                                preroll.clear();
+                                rotatePending = false;
+                            } else if (key && (muxer == null || rotatePending)) {
+                                closeMuxerLocked();
+                                openMuxerLocked(parking, info.presentationTimeUs);
+                                rotatePending = false;
+                            }
                         }
                         if (muxer != null) {
                             buf.position(info.offset);
                             buf.limit(info.offset + info.size);
                             muxer.writeSampleData(muxerTrack, buf, info);
                             encodedFrames++;
+                        } else if (parking && !paused) {
+                            keepPreroll(buf, info, key);
                         }
                     }
                 }
@@ -305,10 +374,36 @@ public final class RecorderDaemon {
         }
     }
 
-    private void openMuxerLocked() throws Exception {
-        Date now = new Date();
+    /** Keeps the newest preSec seconds of encoded frames, always starting at a key frame. */
+    private void keepPreroll(ByteBuffer buf, MediaCodec.BufferInfo info, boolean key) {
+        if (preroll.isEmpty() && !key) return;
+        Sample sm = new Sample();
+        sm.data = new byte[info.size];
+        buf.position(info.offset);
+        buf.limit(info.offset + info.size);
+        buf.get(sm.data);
+        sm.pts = info.presentationTimeUs;
+        sm.flags = info.flags;
+        preroll.add(sm);
+        long keepFrom = info.presentationTimeUs - preSec * 1_000_000L;
+        while (true) {
+            int next = -1;
+            for (int i = 1; i < preroll.size(); i++) {
+                if ((preroll.get(i).flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0) { next = i; break; }
+            }
+            if (next < 0 || preroll.get(next).pts > keepFrom) break;
+            preroll.subList(0, next).clear();
+        }
+    }
+
+    /** startPtsUs: encoder time of the first frame, so a parking clip is named after the moment it starts. */
+    private void openMuxerLocked(boolean parking, long startPtsUs) throws Exception {
+        long nowUs = System.nanoTime() / 1000;
+        Date now = new Date(System.currentTimeMillis() - Math.max(0, Math.min(60_000_000L, nowUs - startPtsUs)) / 1000);
         String day = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now);
-        String name = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(now) + ".mp4";
+        String name = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(now) + (parking ? "_P" : "") + ".mp4";
+        muxerIsParking = parking;
+        if (parking) sentryClips++;
         File dir = new File(new File(mediaDir, "Recordings"), day);
         dir.mkdirs();
         File f = new File(dir, name);
@@ -317,7 +412,9 @@ public final class RecorderDaemon {
         muxer.start();
         currentFile = f.getAbsolutePath();
         segmentStartMs = System.currentTimeMillis();
-        if ("waiting_camera".equals(state) || "starting".equals(state) || "paused".equals(state)) {
+        if (parking) state = "sentry_rec";
+        else if ("waiting_camera".equals(state) || "starting".equals(state) || "paused".equals(state)
+                || "sentry".equals(state) || "sentry_rec".equals(state)) {
             state = "recording";
         }
         log("segment started " + currentFile);
@@ -342,6 +439,7 @@ public final class RecorderDaemon {
         log("segment closed " + closed);
         lastClosedFile = closed;
         currentFile = "";
+        if (mode == SENTRY && "sentry_rec".equals(state)) state = "sentry";
     }
 
     private void requestKeyFrame() {
@@ -570,14 +668,26 @@ public final class RecorderDaemon {
         lastFrameMs = System.currentTimeMillis();
         if (frames == 1) {
             log("first camera frame");
-            if (!paused) state = "recording";
+            if (!paused) state = mode == SENTRY ? "sentry" : "recording";
         }
         long now = System.nanoTime();
-        long minGap = 1_000_000_000L / Math.max(1, fps) - 3_000_000L;
+        // while parked, 10 frames a second is enough and saves power
+        int drawFps = mode == SENTRY && System.currentTimeMillis() >= motionUntilMs ? Math.min(fps, 10) : fps;
+        long minGap = 1_000_000_000L / Math.max(1, drawFps) - 3_000_000L;
         if (now - lastDrawNs < minGap) return;
         lastDrawNs = now;
 
         camTexture.getTransformMatrix(texMatrix);
+        if (mode == SENTRY && System.currentTimeMillis() - lastMotionCheck >= 500) {
+            lastMotionCheck = System.currentTimeMillis();
+            try {
+                checkMotion();
+            } catch (Throwable t) {
+                log("motion check failed, parking mode records continuously: " + t);
+                motionUntilMs = Long.MAX_VALUE;
+            }
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
+        }
         GLES20.glViewport(0, 0, outW, outH);
         GLES20.glClearColor(0f, 0f, 0f, 1f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
@@ -678,7 +788,7 @@ public final class RecorderDaemon {
     private int reopenAttempts = 0;
 
     private void checkCameraHealth() {
-        if (stopping || encoder == null || paused) {
+        if (stopping || encoder == null || paused || mode == PARKED_OFF) {
             lastFrameMs = Math.max(lastFrameMs, System.currentTimeMillis() - 5_000);
             return;
         }
@@ -748,11 +858,236 @@ public final class RecorderDaemon {
         }
     }
 
+    // ------------------------------------------------------------------ parking / sentry
+
+    /** Draws the four cameras small into an offscreen buffer, reads it back and looks for motion. GL thread. */
+    private void checkMotion() {
+        if (fbo == 0) {
+            int[] t = new int[1];
+            GLES20.glGenTextures(1, t, 0);
+            fboTex = t[0];
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, fboTex);
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, MW, MH, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+            GLES20.glGenFramebuffers(1, t, 0);
+            fbo = t[0];
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo);
+            GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, fboTex, 0);
+            int st = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER);
+            if (st != GLES20.GL_FRAMEBUFFER_COMPLETE) throw new RuntimeException("framebuffer " + st);
+            motionBuf = ByteBuffer.allocateDirect(MW * MH * 4).order(ByteOrder.nativeOrder());
+            motionBytes = new byte[MW * MH * 4];
+        }
+        if (motion == null) motion = new Motion(MW, MH, sentrySens);
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo);
+        GLES20.glUseProgram(program);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId);
+        GLES20.glUniformMatrix4fv(uTexMatrix, 1, false, texMatrix, 0);
+        quad.position(0);
+        GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 16, quad);
+        GLES20.glEnableVertexAttribArray(aPos);
+        quad.position(2);
+        GLES20.glVertexAttribPointer(aTex, 2, GLES20.GL_FLOAT, false, 16, quad);
+        GLES20.glEnableVertexAttribArray(aTex);
+        int hw = MW / 2, hh = MH / 2;
+        int[][] vp = {{0, hh}, {hw, hh}, {0, 0}, {hw, 0}};
+        for (int i = 0; i < 4; i++) {
+            GLES20.glViewport(vp[i][0], vp[i][1], hw, hh);
+            GLES20.glUniform1f(uSliceX, order[i] * 0.25f);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        }
+        motionBuf.position(0);
+        GLES20.glReadPixels(0, 0, MW, MH, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, motionBuf);
+        motionBuf.position(0);
+        motionBuf.get(motionBytes);
+        int mask = motion.feed(motionBytes, sentryCams);
+        if (mask != 0) {
+            long now = System.currentTimeMillis();
+            boolean started = now >= motionUntilMs;
+            motionUntilMs = now + postSec * 1000L;
+            StringBuilder c = new StringBuilder();
+            for (int q = 0; q < 4; q++) if ((mask & (1 << q)) != 0) c.append(c.length() > 0 ? "," : "").append(QUAD_LABELS[q]);
+            motionCams = c.toString();
+            if (started) {
+                log("motion near the car: " + motionCams + " " + Arrays.toString(motion.lastFrac));
+                parkLog("motion " + motionCams);
+            }
+        }
+    }
+
+    /** Every few seconds: decides from the car's own data whether it is parked, and switches modes. */
+    private void parkingLoop() {
+        long lastBeat = 0, lastBeatUp = 0, lastBeatWall = 0;
+        while (!stopping) {
+            try { Thread.sleep(3000); } catch (InterruptedException e) { return; }
+            try {
+                org.json.JSONObject v = vehicleStatus();
+                long now = System.currentTimeMillis();
+                if (v == null) continue; // no car data: keep the current mode
+                double speed = v.optDouble("speedKmh", Double.NaN);
+                double gear = v.optDouble("gear", Double.NaN); // 1 P, 2 R, 3 N, 4 D, 5 M, 6 S
+                lastSoc = v.optDouble("socPct", Double.NaN);
+                lastV12 = v.optDouble("v12", Double.NaN);
+                boolean moving = (!Double.isNaN(speed) && speed > 1) || (!Double.isNaN(gear) && gear != 1 && gear != 3);
+                if (moving) lastMoveMs = now;
+                boolean accOff = accOffSince() > lastMoveMs;
+                // Standing still long enough also counts. Missing speed/gear (some cars stop reporting
+                // them once switched off) counts as standing still; a known D or R never does.
+                boolean stillLong = (Double.isNaN(speed) || speed <= 1) && now - lastMoveMs >= parkAfterMin * 60_000L;
+                boolean parked = !moving && (accOff || stillLong);
+                if (mode == DRIVE && parked) {
+                    parkedSince = now;
+                    parkSoc = lastSoc;
+                    parkReason = accOff ? "ignition off" : "standing in P for " + parkAfterMin + " min";
+                    String limit = limitReached(now);
+                    if (sentryOn && limit == null) enterSentry();
+                    else enterParkedOff(sentryOn ? limit : "parking mode off");
+                } else if (mode != DRIVE && moving) {
+                    enterDrive();
+                } else if (mode == SENTRY) {
+                    String limit = limitReached(now);
+                    if (limit != null) enterParkedOff(limit);
+                }
+                // heartbeat every 10 minutes while parked; the gap between wall time and uptime shows sleep
+                long up = android.os.SystemClock.uptimeMillis();
+                if (mode != DRIVE && now - lastBeat >= 600_000) {
+                    String gap = lastBeat == 0 ? "" : " gapWall=" + (now - lastBeatWall) / 1000 + "s gapUp=" + (up - lastBeatUp) / 1000 + "s";
+                    double hours = (now - parkedSince) / 3_600_000.0;
+                    String drop = Double.isNaN(parkSoc) || Double.isNaN(lastSoc) || hours < 0.1 ? "-"
+                            : String.format(Locale.US, "%.2f%%/h", (parkSoc - lastSoc) / hours);
+                    parkLog(String.format(Locale.US, "beat mode=%s parked=%.1fh soc=%s v12=%s socDrop=%s clips=%d%s",
+                            modeName(), hours, num(lastSoc), num(lastV12), drop, sentryClips, gap));
+                    lastBeat = now;
+                    lastBeatUp = up;
+                    lastBeatWall = now;
+                }
+                if (mode == DRIVE) lastBeat = 0;
+            } catch (Throwable t) {
+                log("parking loop: " + t);
+            }
+        }
+    }
+
+    private static String num(double d) { return Double.isNaN(d) ? "-" : String.format(Locale.US, "%.1f", d); }
+
+    private String modeName() { return mode == SENTRY ? "sentry" : mode == PARKED_OFF ? "parked" : "drive"; }
+
+    /** Null while parking mode may go on, else why it must stop. */
+    private String limitReached(long now) {
+        if (!Double.isNaN(lastSoc) && lastSoc < minSoc) return "battery " + num(lastSoc) + "% below " + minSoc + "%";
+        if (minV12 > 0 && !Double.isNaN(lastV12) && lastV12 < minV12) return "12V " + num(lastV12) + " below " + minV12;
+        if (parkedSince > 0 && now - parkedSince > maxParkHours * 3_600_000L) return "parked longer than " + maxParkHours + "h";
+        return null;
+    }
+
+    private void enterSentry() {
+        synchronized (muxLock) {
+            mode = SENTRY;
+            closeMuxerLocked();
+            preroll.clear();
+        }
+        motionUntilMs = 0;
+        stopReason = "";
+        if (motion != null) motion.reset();
+        state = "sentry";
+        log("parked (" + parkReason + "): parking mode on, recording only when something moves");
+        parkLog("parked (" + parkReason + ") -> sentry, soc=" + num(lastSoc) + " v12=" + num(lastV12));
+    }
+
+    private void enterParkedOff(String why) {
+        synchronized (muxLock) {
+            mode = PARKED_OFF;
+            closeMuxerLocked();
+            preroll.clear();
+        }
+        stopReason = why;
+        state = "parked";
+        gl.post(new Runnable() { public void run() { closeCamera(); } });
+        log("parked: cameras off (" + why + ")");
+        parkLog("cameras off: " + why + ", soc=" + num(lastSoc) + " v12=" + num(lastV12) + " clips=" + sentryClips);
+    }
+
+    private void enterDrive() {
+        int was = mode;
+        synchronized (muxLock) {
+            mode = DRIVE;
+        }
+        parkLog("driving again after " + String.format(Locale.US, "%.1f", (System.currentTimeMillis() - parkedSince) / 3_600_000.0)
+                + "h parked, soc=" + num(lastSoc) + " clips=" + sentryClips);
+        log("driving: continuous recording");
+        stopReason = "";
+        parkedSince = 0;
+        state = frames > 0 ? "recording" : "waiting_camera";
+        if (was == PARKED_OFF) {
+            lastFrameMs = System.currentTimeMillis();
+            gl.post(new Runnable() {
+                public void run() {
+                    try {
+                        openCamera(Math.max(openedCameraId, cameraId));
+                    } catch (Throwable t) {
+                        lastError = "camera open failed: " + t;
+                        log(lastError);
+                    }
+                }
+            });
+        }
+        requestKeyFrame();
+    }
+
+    /** Time the app last saw the ignition go off (from its .acc file), or 0. */
+    private long accOffSince() {
+        try {
+            BufferedReader r = new BufferedReader(new java.io.FileReader(new File(outDir, ".acc")));
+            String[] p = r.readLine().trim().split(" ");
+            r.close();
+            return "off".equals(p[0]) ? Long.parseLong(p[1]) : 0;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private static org.json.JSONObject vehicleStatus() {
+        Socket s = new Socket();
+        try {
+            s.connect(new java.net.InetSocketAddress("127.0.0.1", VehicleDaemon.PORT), 800);
+            s.setSoTimeout(2500);
+            OutputStream os = s.getOutputStream();
+            os.write("STATUS\n".getBytes("UTF-8"));
+            os.flush();
+            String line = new BufferedReader(new InputStreamReader(s.getInputStream(), "UTF-8")).readLine();
+            if (line == null) return null;
+            org.json.JSONObject j = new org.json.JSONObject(line);
+            return "ok".equals(j.optString("state")) ? j : null;
+        } catch (Exception e) {
+            return null;
+        } finally {
+            try { s.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    /** Short parking diary for diagnostics: parked/driving, motion, battery, sleep gaps. */
+    private void parkLog(String line) {
+        try {
+            File f = new File(outDir, "parking-mode.log");
+            if (f.length() > 1_000_000) {
+                File old = new File(outDir, "parking-mode.log.1");
+                old.delete();
+                f.renameTo(old);
+            }
+            java.io.FileWriter w = new java.io.FileWriter(f, true);
+            w.write(new SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(new Date()) + " " + line + "\n");
+            w.close();
+            f.setReadable(true, false);
+        } catch (Exception ignored) {}
+    }
+
     private void housekeepingLoop() {
         long lastClean = 0;
         while (!stopping) {
             try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
-            if (!paused && segmentStartMs > 0
+            if (!paused && segmentStartMs > 0 && !currentFile.isEmpty()
                     && System.currentTimeMillis() - segmentStartMs >= segmentSec * 1000L
                     && !rotatePending) {
                 rotatePending = true;
@@ -821,6 +1156,10 @@ public final class RecorderDaemon {
                 + ",\"lastEventMs\":" + lastEventMs + ",\"gps\":" + (locMs > 0 && System.currentTimeMillis() - locMs < 10_000)
                 + ",\"camera\":" + openedCameraId + ",\"size\":\"" + outW + "x" + outH
                 + "\",\"media\":\"" + esc(mediaDir) + "\",\"mediaFallback\":" + mediaFallback
+                + ",\"mode\":\"" + modeName() + "\",\"parkedSince\":" + parkedSince
+                + ",\"parkReason\":\"" + esc(parkReason) + "\",\"stopReason\":\"" + esc(stopReason)
+                + "\",\"sentryClips\":" + sentryClips + ",\"motion\":" + (System.currentTimeMillis() < motionUntilMs)
+                + ",\"motionCams\":\"" + esc(motionCams) + "\""
                 + ",\"error\":\"" + esc(lastError) + "\",\"now\":" + System.currentTimeMillis() + "}";
     }
 
@@ -891,7 +1230,7 @@ public final class RecorderDaemon {
         }
         if (p[0].equals("RESUME")) {
             paused = false;
-            state = frames > 0 ? "recording" : "waiting_camera";
+            state = mode == SENTRY ? "sentry" : mode == PARKED_OFF ? "parked" : frames > 0 ? "recording" : "waiting_camera";
             requestKeyFrame();
             log("resumed");
             return statusJson();

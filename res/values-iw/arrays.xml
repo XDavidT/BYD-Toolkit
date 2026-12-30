@@ -2,4 +2,9 @@
 <resources>
     <string-array name="impact_names"><item>כבוי</item><item>נמוכה (מכות חזקות, 1.2g)</item><item>בינונית (בלימה חזקה, 0.8g)</item><item>גבוהה (0.5g)</item></string-array>
     <string-array name="validity_names"><item>שעה</item><item>יום</item><item>3 ימים</item><item>7 ימים</item></string-array>
+    <string-array name="sentry_sens_names"><item>נמוכה (רק תנועה ברורה וקרובה)</item><item>בינונית</item><item>גבוהה (גם תנועה קטנה או רחוקה)</item></string-array>
+    <string-array name="sentry_cam_names"><item>קדמית</item><item>אחורית</item><item>שמאל</item><item>ימין</item></string-array>
+    <string-array name="sentry_v12_names"><item>בלי הגבלה</item><item>11.8V</item><item>12.0V</item><item>12.2V</item></string-array>
+    <string-array name="sentry_hours_names"><item>6 שעות</item><item>12 שעות</item><item>24 שעות</item><item>48 שעות</item></string-array>
+    <string-array name="park_after_names"><item>2 דקות</item><item>5 דקות</item><item>10 דקות</item></string-array>
 </resources>

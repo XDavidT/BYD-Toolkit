@@ -26,6 +26,29 @@
             android:title="@string/pref_fps" android:summary="%s"
             android:entries="@array/fps_names" android:entryValues="@array/fps_values" />
     </PreferenceCategory>
+    <PreferenceCategory android:title="@string/pref_cat_parking">
+        <CheckBoxPreference android:key="sentry_enabled" android:defaultValue="true"
+            android:title="@string/pref_sentry" android:summary="@string/pref_sentry_sum" />
+        <ListPreference android:key="sentry_sensitivity" android:defaultValue="medium" android:dependency="sentry_enabled"
+            android:title="@string/pref_sentry_sens" android:summary="%s"
+            android:entries="@array/sentry_sens_names" android:entryValues="@array/sentry_sens_values" />
+        <MultiSelectListPreference android:key="sentry_cams" android:dependency="sentry_enabled"
+            android:defaultValue="@array/sentry_cam_values"
+            android:title="@string/pref_sentry_cams" android:summary="@string/pref_sentry_cams_sum"
+            android:entries="@array/sentry_cam_names" android:entryValues="@array/sentry_cam_values" />
+        <ListPreference android:key="sentry_min_soc" android:defaultValue="20" android:dependency="sentry_enabled"
+            android:title="@string/pref_sentry_soc" android:summary="%s"
+            android:entries="@array/sentry_soc_names" android:entryValues="@array/sentry_soc_values" />
+        <ListPreference android:key="sentry_min_v12" android:defaultValue="11.8" android:dependency="sentry_enabled"
+            android:title="@string/pref_sentry_v12" android:summary="%s"
+            android:entries="@array/sentry_v12_names" android:entryValues="@array/sentry_v12_values" />
+        <ListPreference android:key="sentry_max_hours" android:defaultValue="24" android:dependency="sentry_enabled"
+            android:title="@string/pref_sentry_hours" android:summary="%s"
+            android:entries="@array/sentry_hours_names" android:entryValues="@array/sentry_hours_values" />
+        <ListPreference android:key="park_after_min" android:defaultValue="5"
+            android:title="@string/pref_park_after" android:summary="%s"
+            android:entries="@array/park_after_names" android:entryValues="@array/park_after_values" />
+    </PreferenceCategory>
     <PreferenceCategory android:title="@string/pref_cat_stamp">
         <CheckBoxPreference android:key="watermark" android:defaultValue="true"
             android:title="@string/pref_watermark" android:summary="@string/pref_watermark_sum" />

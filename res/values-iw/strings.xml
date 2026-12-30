@@ -264,4 +264,20 @@
     <string name="no_recordings_short" formatted="true">אין הקלטות</string>
     <string name="events_one">אירוע אחד</string>
     <string name="clips_one">קליפ אחד</string>
+    <string name="pref_cat_parking">חניה</string>
+    <string name="pref_sentry">מצב שמירה בחניה</string>
+    <string name="pref_sentry_sum">בזמן חניה מקליט רק כשמשהו זז ליד הרכב, כולל כמה שניות לפני. כשהמצב כבוי, המצלמות נכבות בחניה.</string>
+    <string name="pref_sentry_sens">רגישות לתנועה</string>
+    <string name="pref_sentry_cams">מצלמות ששומרות</string>
+    <string name="pref_sentry_cams_sum">אפשר לכבות מצלמה שפונה לרחוב סואן</string>
+    <string name="pref_sentry_soc">לעצור מתחת לסוללה של</string>
+    <string name="pref_sentry_v12">לעצור מתחת למתח 12V של</string>
+    <string name="pref_sentry_hours">לעצור אחרי חניה של</string>
+    <string name="pref_park_after">להחשיב כחניה אחרי עמידה ב-P של</string>
+    <string name="state_sentry">מצב שמירה: צופה</string>
+    <string name="state_sentry_rec">מצב שמירה: מקליט תנועה</string>
+    <string name="state_parked">בחניה, המצלמות כבויות</string>
+    <string name="hint_sentry">בחניה. מקליט רק כשמשהו זז ליד הרכב.</string>
+    <string name="hint_parked">בחניה, המצלמות כבויות. ההקלטה תחזור כשתיסע.</string>
+    <string name="parking_badge">חניה</string>
 </resources>

@@ -348,6 +348,8 @@ public class DashcamActivity extends Activity {
         else if ("adb".equals(RecorderService.lastErrorKind) && !"recording".equals(state)) hint = R.string.hint_adb;
         else if ("recording".equals(state)) hint = R.string.hint_ok;
         else if ("paused".equals(state)) hint = R.string.hint_paused;
+        else if ("sentry".equals(state) || "sentry_rec".equals(state)) hint = R.string.hint_sentry;
+        else if ("parked".equals(state)) hint = R.string.hint_parked;
         else if ("waiting_camera".equals(state)) hint = R.string.hint_waiting;
         else if ("error".equals(state)) hint = R.string.hint_error;
         else hint = R.string.hint_starting;
@@ -362,7 +364,8 @@ public class DashcamActivity extends Activity {
         } else {
             errorText.setText(hint);
         }
-        boolean ok = !low && (hint == R.string.hint_ok || hint == R.string.hint_paused);
+        boolean ok = !low && (hint == R.string.hint_ok || hint == R.string.hint_paused
+                || hint == R.string.hint_sentry || hint == R.string.hint_parked);
         errorText.setTextColor(ok ? Ui.TEXT_2 : Ui.AMBER);
         errorText.setVisibility(View.VISIBLE);
 

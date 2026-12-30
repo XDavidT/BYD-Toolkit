@@ -265,4 +265,20 @@
     <string name="no_recordings_short" formatted="true">No recordings</string>
     <string name="events_one">1 event</string>
     <string name="clips_one">1 clip</string>
+    <string name="pref_cat_parking">Parking</string>
+    <string name="pref_sentry">Parking mode (sentry)</string>
+    <string name="pref_sentry_sum">While parked, record only when something moves near the car, starting a few seconds before. When off, the cameras turn off while parked.</string>
+    <string name="pref_sentry_sens">Motion sensitivity</string>
+    <string name="pref_sentry_cams">Cameras that watch</string>
+    <string name="pref_sentry_cams_sum">Turn off a camera that faces a busy street</string>
+    <string name="pref_sentry_soc">Stop below battery</string>
+    <string name="pref_sentry_v12">Stop below 12V battery</string>
+    <string name="pref_sentry_hours">Stop after parked for</string>
+    <string name="pref_park_after">Count as parked after standing in P for</string>
+    <string name="state_sentry">Parking mode: watching</string>
+    <string name="state_sentry_rec">Parking mode: recording movement</string>
+    <string name="state_parked">Parked, cameras off</string>
+    <string name="hint_sentry">Parked. Recording only when something moves near the car.</string>
+    <string name="hint_parked">Parked, cameras off. Recording starts again when you drive.</string>
+    <string name="parking_badge">Parking</string>
 </resources>

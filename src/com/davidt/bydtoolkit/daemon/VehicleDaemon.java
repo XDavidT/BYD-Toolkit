@@ -307,6 +307,7 @@ public final class VehicleDaemon {
         StringBuilder j = new StringBuilder("{\"state\":\"ok\",\"t\":").append(System.currentTimeMillis());
         put(j, "speedKmh", num(get("speed", "getCurrentSpeed"), 0, 300));
         put(j, "gear", num(get("gearbox", "getGearboxAutoModeType"), 1, 6));
+        put(j, "powerLevel", num(get("bodywork", "getPowerLevel"), 0, 20));
         double soc = num(get("statistic", "getElecPercentageValue"), 0, 100);
         if (Double.isNaN(soc)) soc = num(get("statistic", "getSOCBatteryPercentage"), 0, 100);
         put(j, "socPct", soc);

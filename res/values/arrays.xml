@@ -14,4 +14,16 @@
     <string-array name="validity_values"><item>3600</item><item>86400</item><item>259200</item><item>604800</item></string-array>
     <string-array name="tyre_unit_names"><item>bar</item><item>psi</item><item>kPa</item></string-array>
     <string-array name="tyre_unit_values"><item>bar</item><item>psi</item><item>kpa</item></string-array>
+    <string-array name="sentry_sens_names"><item>Low (only clear movement close by)</item><item>Medium</item><item>High (small or distant movement)</item></string-array>
+    <string-array name="sentry_sens_values"><item>low</item><item>medium</item><item>high</item></string-array>
+    <string-array name="sentry_cam_names"><item>Front</item><item>Rear</item><item>Left</item><item>Right</item></string-array>
+    <string-array name="sentry_cam_values"><item>front</item><item>rear</item><item>left</item><item>right</item></string-array>
+    <string-array name="sentry_soc_names"><item>10%</item><item>15%</item><item>20%</item><item>30%</item><item>40%</item></string-array>
+    <string-array name="sentry_soc_values"><item>10</item><item>15</item><item>20</item><item>30</item><item>40</item></string-array>
+    <string-array name="sentry_v12_names"><item>No limit</item><item>11.8 V</item><item>12.0 V</item><item>12.2 V</item></string-array>
+    <string-array name="sentry_v12_values"><item>0</item><item>11.8</item><item>12.0</item><item>12.2</item></string-array>
+    <string-array name="sentry_hours_names"><item>6 hours</item><item>12 hours</item><item>24 hours</item><item>48 hours</item></string-array>
+    <string-array name="sentry_hours_values"><item>6</item><item>12</item><item>24</item><item>48</item></string-array>
+    <string-array name="park_after_names"><item>2 min</item><item>5 min</item><item>10 min</item></string-array>
+    <string-array name="park_after_values"><item>2</item><item>5</item><item>10</item></string-array>
 </resources>

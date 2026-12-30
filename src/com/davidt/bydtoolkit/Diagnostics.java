@@ -46,15 +46,30 @@ final class Diagnostics {
                     byte[] r = new byte[3];
                     new SecureRandom().nextBytes(r);
                     id = String.format("%02X%02X%02X", r[0], r[1], r[2]);
-                    zip = collect(a, id);
                     if (Share.configured(a)) {
+                        // With a bucket, the report goes straight there and no copy stays in the car,
+                        // unless the upload fails: then it is kept in BydToolkit/diagnostics.
+                        zip = collect(a, id, a.getCacheDir());
                         a.runOnUiThread(new Runnable() { @Override public void run() { pd.setMessage(a.getString(R.string.diag_uploading)); } });
                         SharedPreferences p = Daemon.prefs(a);
                         R2Client r2 = new R2Client(p.getString("r2_account", ""), p.getString("r2_bucket", ""),
                                 p.getString("r2_key_id", ""), p.getString("r2_secret", ""));
                         String key = "diagnostics/" + zip.getName();
-                        r2.upload(zip, key, "application/zip", null);
-                        url = r2.presignGet(key, 604800);
+                        try {
+                            r2.upload(zip, key, "application/zip", null);
+                            url = r2.presignGet(key, 604800);
+                            zip.delete();
+                            zip = null;
+                            File[] old = localDir().listFiles();
+                            if (old != null) for (File f : old) if (f.getName().startsWith("diag-")) f.delete();
+                        } catch (Exception up) {
+                            File kept = new File(localDir(), zip.getName());
+                            if (!zip.renameTo(kept)) { copy(zip, kept); zip.delete(); }
+                            zip = kept;
+                            throw up;
+                        }
+                    } else {
+                        zip = collect(a, id, localDir());
                     }
                 } catch (Exception e) {
                     error = e.getMessage();
@@ -88,14 +103,33 @@ final class Diagnostics {
                 .setPositiveButton(android.R.string.ok, null).show();
     }
 
-    static File collect(Activity a, String id) throws Exception {
-        File dir = new File(Daemon.OUT_DIR, "diagnostics");
+    private static File localDir() {
+        File d = new File(Daemon.OUT_DIR, "diagnostics");
+        d.mkdirs();
+        return d;
+    }
+
+    private static void copy(File from, File to) {
+        try {
+            java.io.FileInputStream in = new java.io.FileInputStream(from);
+            FileOutputStream out = new FileOutputStream(to);
+            byte[] b = new byte[1 << 16];
+            int n;
+            while ((n = in.read(b)) > 0) out.write(b, 0, n);
+            in.close();
+            out.close();
+        } catch (Exception ignored) {}
+    }
+
+    static File collect(Activity a, String id, File dir) throws Exception {
         dir.mkdirs();
-        // keep only the last 5 local reports
-        File[] old = dir.listFiles();
-        if (old != null && old.length >= 5) {
+        // keep only the last 3 reports in this folder
+        File[] old = dir.listFiles(new java.io.FilenameFilter() {
+            @Override public boolean accept(File d, String n) { return n.startsWith("diag-"); }
+        });
+        if (old != null && old.length >= 3) {
             java.util.Arrays.sort(old);
-            for (int i = 0; i <= old.length - 5; i++) old[i].delete();
+            for (int i = 0; i <= old.length - 3; i++) old[i].delete();
         }
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
         File out = new File(dir, "diag-" + stamp + "-" + id + ".zip");
@@ -118,6 +152,9 @@ final class Diagnostics {
                 tail(z, "parking.log.1", new File(ParkingFiles.LOG + ".1"));
                 tail(z, "parking.log", pl);
             }
+            File pm = new File(Daemon.OUT_DIR, "parking-mode.log");
+            if (new File(Daemon.OUT_DIR, "parking-mode.log.1").isFile()) tail(z, "parking-mode.log.1", new File(Daemon.OUT_DIR, "parking-mode.log.1"));
+            if (pm.isFile()) tail(z, "parking-mode.log", pm);
             File il = new File(Daemon.OUT_DIR, "update/install.log");
             if (il.isFile()) tail(z, "update-install.log", il);
             for (String n : new String[]{Autostart.DIFF, Autostart.SNAP_A, Autostart.SNAP_B}) {
