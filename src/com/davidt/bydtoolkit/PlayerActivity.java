@@ -44,12 +44,16 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
     private boolean userSeeking;
     private LinearLayout topBar, bottomBar;
     private boolean fullscreen;
+    /** Where to start in the first clip (ms), from a moment picked on the timeline. */
+    private int seekOnce;
+    private long clipStart;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         playlist = getIntent().getStringArrayListExtra("playlist");
         if (playlist == null) playlist = new ArrayList<String>();
         index = Math.max(0, getIntent().getIntExtra("index", 0));
+        seekOnce = b == null ? getIntent().getIntExtra("seek", 0) : 0;
         if (b != null) {
             index = b.getInt("index", index);
             view = b.getInt("view", view);
@@ -196,6 +200,7 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
         releasePlayer();
         final File f = new File(playlist.get(i));
         title.setText(GalleryActivity.dayOf(f) + "  " + GalleryActivity.timeRange(f));
+        clipStart = GalleryActivity.parseStart(f).getTime();
         try {
             player = new MediaPlayer();
             player.setDataSource(f.getAbsolutePath());
@@ -203,6 +208,8 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
             player.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
                 @Override public void onPrepared(MediaPlayer mp) {
                     seek.setMax(mp.getDuration());
+                    if (seekOnce > 0 && seekOnce < mp.getDuration()) mp.seekTo(seekOnce);
+                    seekOnce = 0;
                     applyTransform();
                     mp.start();
                     playBtn.setText("||");
@@ -231,7 +238,9 @@ public class PlayerActivity extends Activity implements TextureView.SurfaceTextu
                 try {
                     int pos = player.getCurrentPosition();
                     if (!userSeeking) seek.setProgress(pos);
-                    timeText.setText(fmt(pos) + " / " + fmt(player.getDuration()));
+                    // the clock time on the road, then the place in this clip
+                    timeText.setText(new java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date(clipStart + pos))
+                            + "   " + fmt(pos) + " / " + fmt(player.getDuration()));
                 } catch (Exception ignored) {}
             }
             handler.postDelayed(this, 500);
