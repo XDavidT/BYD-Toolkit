@@ -205,7 +205,11 @@ public final class Autostart {
             }
         } catch (Exception ignored) {}
         if (s.length() == 0) return "";
-        return "{ " + s + "echo \"$(date '+%m-%d %H:%M:%S') restored autostart\"; } >> " + RESTORE_LOG + " 2>&1; ";
+        // settings/appops/pm pass their output files to system services, which may not write to /sdcard
+        // ("Failed transaction"), so they log to the shell's temp folder; a copy goes to /sdcard.
+        String tl = "/data/local/tmp/bydtk-autostart.log";
+        return "{ " + s + "echo \"$(date '+%m-%d %H:%M:%S') restored autostart\"; } 2>&1 | cat >> " + tl + "; "
+                + "tail -n 200 " + tl + " > " + RESTORE_LOG + "; ";
     }
 
     /**

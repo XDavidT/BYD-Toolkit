@@ -89,9 +89,17 @@ final class Updater {
             // so this call may never return; on failure we get pm's reason and show it.
             String tmp = "/data/local/tmp/bydtk-update.apk";
             String log = Daemon.OUT_DIR + "/update/install.log";
+            // pm hands its output to the system's package service. Given a file on /sdcard the service
+            // may not write to it and the whole call fails with "Failed transaction", so pm writes into
+            // a pipe. If the install still fails that way, it is tried once more with the APK streamed.
+            String tlog = "/data/local/tmp/bydtk-install.log";
             String cmd = Autostart.afterInstallScript(c) + "cp \"" + apk.getAbsolutePath() + "\" " + tmp + " && chmod 644 " + tmp
-                    + " && pm install -r " + tmp + " > " + log + " 2>&1; echo \"exit=$?\" >> " + log
-                    + "; cat " + log + "; rm -f " + tmp;
+                    + " && { pm install -r " + tmp + " 2>&1 | cat > " + tlog + "; }; "
+                    + "if grep -q -i 'failed transaction' " + tlog + "; then "
+                    + "echo '-- retry: streamed' >> " + tlog + "; "
+                    + "cat " + tmp + " | pm install -r -S $(stat -c %s " + tmp + ") 2>&1 | cat >> " + tlog + "; "
+                    + "fi; "
+                    + "cat " + tlog + "; cat " + tlog + " > " + log + "; rm -f " + tmp;
             log(c, "installing " + tag);
             String out;
             try {
