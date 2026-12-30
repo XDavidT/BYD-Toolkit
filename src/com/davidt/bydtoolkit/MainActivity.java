@@ -319,10 +319,14 @@ public class MainActivity extends Activity {
         if (tabs != null) tabs.render(v);
         SharedPreferences p = Daemon.prefs(this);
         String state = v == null ? "down" : v.optString("state", "");
-        if (Daemon.storageLow()) {
+        String volWarn = Storage.warning(this);
+        if (Daemon.storageLow(this)) {
             banner.setVisibility(View.VISIBLE);
-            long[] st = Daemon.storage();
+            long[] st = Daemon.storage(this);
             banner.setText(getString(R.string.storage_low, Ui.gb(st[1]), Ui.gb(st[0])));
+        } else if (!volWarn.isEmpty()) {
+            banner.setVisibility(View.VISIBLE);
+            banner.setText(volWarn);
         } else if ("ok".equals(state)) {
             banner.setVisibility(View.GONE);
         } else {

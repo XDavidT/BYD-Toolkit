@@ -116,11 +116,13 @@ public class GalleryActivity extends Activity {
     }
 
     /** mode 0: everything, 1: saved, 2: event clips. Newest first. */
-    static List<File> listRecordings(int mode) {
+    static List<File> listRecordings(android.content.Context c, int mode) {
         List<File> out = new ArrayList<File>();
-        if (mode == 0) collect(new File(Daemon.OUT_DIR, "Recordings"), out);
-        if (mode != 2) collect(new File(Daemon.OUT_DIR, "Saved"), out);
-        if (mode != 1) collect(new File(Daemon.OUT_DIR, "Events"), out);
+        for (String root : Storage.roots(c)) {
+            if (mode == 0) collect(new File(root, "Recordings"), out);
+            if (mode != 2) collect(new File(root, "Saved"), out);
+            if (mode != 1) collect(new File(root, "Events"), out);
+        }
         Collections.sort(out, new Comparator<File>() {
             @Override public int compare(File a, File b) { return b.getName().compareTo(a.getName()); }
         });
@@ -145,7 +147,7 @@ public class GalleryActivity extends Activity {
         String lastDay = null;
         String current = "";
         if (RecorderService.lastStatus != null) current = RecorderService.lastStatus.optString("file", "");
-        for (File f : listRecordings(mode)) {
+        for (File f : listRecordings(this, mode)) {
             if (f.getAbsolutePath().equals(current)) continue; // still being written
             String day = dayOf(f);
             if (!day.equals(lastDay)) {
@@ -234,11 +236,11 @@ public class GalleryActivity extends Activity {
                     File dest;
                     if (saved) {
                         String day = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(parseStart(f));
-                        File dir = new File(new File(Daemon.OUT_DIR, "Recordings"), day);
+                        File dir = new File(new File(Storage.rootOf(f), "Recordings"), day);
                         dir.mkdirs();
                         dest = new File(dir, f.getName());
                     } else {
-                        File dir = new File(Daemon.OUT_DIR, "Saved");
+                        File dir = new File(Storage.rootOf(f), "Saved");
                         dir.mkdirs();
                         dest = new File(dir, f.getName());
                     }

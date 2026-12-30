@@ -68,8 +68,8 @@
     <string name="pref_overlay_sum">להציג את נקודת ההקלטה הקטנה על המסך</string>
     <string name="pref_segment">אורך קליפ</string>
     <string name="pref_cap">מגבלת אחסון</string>
-    <string name="pref_cap_sum">%s מאחסון הרכב. מעל המגבלה הקליפים הישנים נמחקים; קליפים שמורים וקליפי אירוע נשארים. לפחות 10%% תמיד נשאר פנוי.</string>
-    <string name="pref_cap_dialog">אחסון הרכב %1$s · %2$s פנוי</string>
+    <string name="pref_cap_sum">%s מהאחסון שנבחר. מעל המגבלה הקליפים הישנים נמחקים; קליפים שמורים וקליפי אירוע נשארים. תמיד נשאר קצת מקום פנוי.</string>
+    <string name="pref_cap_dialog">אחסון %1$s · %2$s פנוי</string>
     <string name="pref_quality">איכות וידאו</string>
     <string name="pref_fps">קצב פריימים</string>
     <string name="pref_cat_stamp">חותמת ואירועים</string>
@@ -232,4 +232,12 @@
     <string name="pref_parking_test">בדיקת ער בחנייה</string>
     <string name="pref_parking_test_sum">אחרי כיבוי הרכב, רושם שורה ביומן כל דקה כדי לראות כמה זמן מחשב המולטימדיה ממשיך לפעול לבד. לא צורך חשמל נוסף. בהנעה הבאה שולחים דוח תקלה.</string>
     <string name="update_install_failed">לא הצלחתי להתקין את גרסה %1$s אוטומטית: %2$s\n\nאפשר להתקין אותה עם SAI מהקובץ %3$s.</string>
+    <string name="pref_volume" formatted="true">שמירת ההקלטות ב</string>
+    <string name="vol_internal" formatted="true">אחסון הרכב (פנימי)</string>
+    <string name="vol_sd" formatted="true">כרטיס SD</string>
+    <string name="vol_entry" formatted="true">%1$s · %2$s פנוי מתוך %3$s</string>
+    <string name="vol_clips_in" formatted="true">תיקיית הקליפים: %s</string>
+    <string name="vol_none_found" formatted="true">לא נמצא כרטיס SD. אפשר להכניס כרטיס ולפתוח שוב את ההגדרות.</string>
+    <string name="vol_warn_missing" formatted="true">כרטיס ה-SD שנבחר להקלטות לא זמין, ולכן הקליפים נשמרים באחסון הרכב.</string>
+    <string name="vol_warn_not_writable" formatted="true">המקליט לא מצליח לכתוב לכרטיס ה-SD, ולכן הקליפים נשמרים באחסון הרכב. כדאי לשלוח אבחון כדי שאוכל לתקן.</string>
 </resources>

@@ -13,6 +13,9 @@
         <ListPreference android:key="segment_minutes" android:defaultValue="3"
             android:title="@string/pref_segment" android:summary="%s"
             android:entries="@array/segment_names" android:entryValues="@array/segment_values" />
+        <ListPreference android:key="storage_volume" android:defaultValue="internal"
+            android:title="@string/pref_volume"
+            android:entries="@array/segment_names" android:entryValues="@array/segment_values" />
         <ListPreference android:key="storage_pct" android:defaultValue="50"
             android:title="@string/pref_cap" android:summary="@string/pref_cap_sum"
             android:entries="@array/segment_names" android:entryValues="@array/segment_values" />

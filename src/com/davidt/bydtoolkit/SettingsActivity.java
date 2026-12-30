@@ -13,18 +13,7 @@ public class SettingsActivity extends PreferenceActivity
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         addPreferencesFromResource(R.xml.prefs);
-        // Storage limit as a share of the car's storage, with the size in GB next to each choice.
-        android.preference.ListPreference lp = (android.preference.ListPreference) findPreference("storage_pct");
-        long total = Daemon.storage()[0];
-        String[] names = new String[9], values = new String[9];
-        for (int i = 0; i < 9; i++) {
-            int pct = (i + 1) * 10;
-            values[i] = String.valueOf(pct);
-            names[i] = pct + "%  ·  " + Ui.gb(total * pct / 100);
-        }
-        lp.setEntries(names);
-        lp.setEntryValues(values);
-        lp.setDialogTitle(getString(R.string.pref_cap_dialog, Ui.gb(total), Ui.gb(Daemon.storage()[1])));
+        fillStorage();
 
         android.preference.Preference up = findPreference("check_update");
         String ver = "";
@@ -36,6 +25,48 @@ public class SettingsActivity extends PreferenceActivity
                 return true;
             }
         });
+    }
+
+    /** Clip location list (internal + cards, with free/total) and the limit list sized from the chosen one. */
+    private void fillStorage() {
+        java.util.List<Storage.Vol> vols = Storage.volumes(this);
+        String sel = Storage.selected(this);
+        Storage.Vol cur = null;
+        String[] vn = new String[vols.size()], vv = new String[vols.size()];
+        for (int i = 0; i < vols.size(); i++) {
+            Storage.Vol v = vols.get(i);
+            vv[i] = v.id;
+            vn[i] = getString(R.string.vol_entry, v.label, Ui.gb(v.free), Ui.gb(v.total));
+            if (v.id.equals(sel)) cur = v;
+        }
+        android.preference.ListPreference vp = (android.preference.ListPreference) findPreference(Storage.PREF);
+        vp.setEntries(vn);
+        vp.setEntryValues(vv);
+        String sum;
+        if (cur == null) {
+            sum = getString(R.string.vol_warn_missing);
+        } else {
+            sum = getString(R.string.vol_entry, cur.label, Ui.gb(cur.free), Ui.gb(cur.total));
+            if (!Storage.INTERNAL.equals(sel)) sum += "\n" + getString(R.string.vol_clips_in, Storage.mediaDir(this));
+            String w = Storage.warning(this);
+            if (!w.isEmpty()) sum += "\n" + w;
+        }
+        if (vols.size() == 1) sum += "\n" + getString(R.string.vol_none_found);
+        vp.setSummary(sum);
+
+        // Storage limit as a share of the chosen storage, with the size in GB next to each choice.
+        long total = cur != null ? cur.total : vols.get(0).total;
+        long free = cur != null ? cur.free : vols.get(0).free;
+        android.preference.ListPreference lp = (android.preference.ListPreference) findPreference("storage_pct");
+        String[] names = new String[9], values = new String[9];
+        for (int i = 0; i < 9; i++) {
+            int pct = (i + 1) * 10;
+            values[i] = String.valueOf(pct);
+            names[i] = pct + "%  ·  " + Ui.gb(total * pct / 100);
+        }
+        lp.setEntries(names);
+        lp.setEntryValues(values);
+        lp.setDialogTitle(getString(R.string.pref_cap_dialog, Ui.gb(total), Ui.gb(free)));
     }
 
     private void checkNow() {
@@ -74,6 +105,10 @@ public class SettingsActivity extends PreferenceActivity
     }
 
     @Override public void onSharedPreferenceChanged(SharedPreferences p, String key) {
+        if (key.equals(Storage.PREF)) {
+            p.edit().remove(Storage.PREF_WARN).remove(Storage.PREF_MEDIA).apply();
+            fillStorage();
+        }
         if (key.equals("parking_test")) {
             ParkingFiles.syncFlag(this);
             return;

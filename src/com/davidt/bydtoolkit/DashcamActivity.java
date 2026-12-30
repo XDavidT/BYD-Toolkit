@@ -269,7 +269,7 @@ public class DashcamActivity extends Activity {
             return;
         }
         ArrayList<String> list = new ArrayList<String>();
-        for (File f : GalleryActivity.listRecordings(0)) list.add(f.getAbsolutePath());
+        for (File f : GalleryActivity.listRecordings(this, 0)) list.add(f.getAbsolutePath());
         Intent i = new Intent(this, PlayerActivity.class);
         i.putStringArrayListExtra("playlist", list);
         i.putExtra("index", Math.max(0, list.indexOf(path)));
@@ -351,10 +351,14 @@ public class DashcamActivity extends Activity {
         else if ("waiting_camera".equals(state)) hint = R.string.hint_waiting;
         else if ("error".equals(state)) hint = R.string.hint_error;
         else hint = R.string.hint_starting;
-        boolean low = enabled && Daemon.storageLow();
+        boolean low = enabled && Daemon.storageLow(this);
+        String volWarn = Storage.warning(this);
         if (low) {
-            long[] stg = Daemon.storage();
+            long[] stg = Daemon.storage(this);
             errorText.setText(getString(R.string.storage_low, Ui.gb(stg[1]), Ui.gb(stg[0])));
+        } else if (!volWarn.isEmpty()) {
+            low = true; // shown in amber
+            errorText.setText(volWarn);
         } else {
             errorText.setText(hint);
         }
@@ -383,10 +387,10 @@ public class DashcamActivity extends Activity {
     /** Storage, clip counts and the latest clip, read off the main thread every few seconds. */
     private final Runnable loadStats = new Runnable() {
         @Override public void run() {
-            final long[] disk = Daemon.storage();
-            final long rec = Daemon.recordingsBytes();
+            final long[] disk = Daemon.storage(DashcamActivity.this);
+            final long rec = Daemon.recordingsBytes(DashcamActivity.this);
             String current = RecorderService.lastStatus != null ? RecorderService.lastStatus.optString("file", "") : "";
-            List<File> all = GalleryActivity.listRecordings(0);
+            List<File> all = GalleryActivity.listRecordings(DashcamActivity.this, 0);
             int today = 0;
             String todayKey = new java.text.SimpleDateFormat("yyyyMMdd", Locale.US).format(new java.util.Date());
             File latest = null;
@@ -395,7 +399,7 @@ public class DashcamActivity extends Activity {
                 if (latest == null && !f.getAbsolutePath().equals(current)) latest = f;
             }
             final int clips = all.size(), todayCount = today;
-            final int events = GalleryActivity.listRecordings(2).size();
+            final int events = GalleryActivity.listRecordings(DashcamActivity.this, 2).size();
             final File last = latest;
             latestClip = last == null ? null : last.getAbsolutePath();
             Bitmap thumb = null;

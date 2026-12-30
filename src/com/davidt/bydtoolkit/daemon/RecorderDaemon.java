@@ -56,6 +56,11 @@ public final class RecorderDaemon {
 
     // ---- config (key=value args) ----
     private String outDir = "/sdcard/BydToolkit";
+    /** Where clips go (Recordings/Saved/Events). Same as outDir unless an SD card was chosen. */
+    private String mediaDir = null;
+    private volatile boolean mediaFallback = false;
+    /** Storage limit as % of the clip volume; 0 = use capmb/minfreemb as given. */
+    private int capPct = 0;
     private String token = "";
     private int segmentSec = 180;
     private long capBytes = 16L * 1024 * 1024 * 1024;
@@ -139,6 +144,8 @@ public final class RecorderDaemon {
             if (i > 0) m.put(a.substring(0, i), a.substring(i + 1));
         }
         if (m.containsKey("out")) outDir = m.get("out");
+        if (m.containsKey("media") && !m.get("media").isEmpty()) mediaDir = m.get("media");
+        if (m.containsKey("pct")) capPct = Integer.parseInt(m.get("pct"));
         if (m.containsKey("token")) token = m.get("token");
         if (m.containsKey("seg")) segmentSec = Math.max(30, Integer.parseInt(m.get("seg")));
         if (m.containsKey("capmb")) capBytes = Long.parseLong(m.get("capmb")) * 1024L * 1024L;
@@ -178,9 +185,10 @@ public final class RecorderDaemon {
         }
 
         Looper.prepareMainLooper();
-        new File(outDir, "Recordings").mkdirs();
-        new File(outDir, "Saved").mkdirs();
-        new File(outDir, "Events").mkdirs();
+        chooseMediaDir();
+        new File(mediaDir, "Recordings").mkdirs();
+        new File(mediaDir, "Saved").mkdirs();
+        new File(mediaDir, "Events").mkdirs();
 
         Thread ctl = new Thread(new Runnable() {
             public void run() { controlLoop(server); }
@@ -301,7 +309,7 @@ public final class RecorderDaemon {
         Date now = new Date();
         String day = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now);
         String name = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(now) + ".mp4";
-        File dir = new File(new File(outDir, "Recordings"), day);
+        File dir = new File(new File(mediaDir, "Recordings"), day);
         dir.mkdirs();
         File f = new File(dir, name);
         muxer = new MediaMuxer(f.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
@@ -350,7 +358,7 @@ public final class RecorderDaemon {
     private String moveToEvents(String path) {
         if (path == null || path.isEmpty() || path.contains("/Events/")) return path;
         File src = new File(path);
-        File dst = new File(new File(outDir, "Events"), src.getName());
+        File dst = new File(new File(mediaDir, "Events"), src.getName());
         if (src.renameTo(dst)) {
             log("event clip kept: " + dst.getName());
             return dst.getAbsolutePath();
@@ -700,6 +708,46 @@ public final class RecorderDaemon {
 
     // ------------------------------------------------------------------ housekeeping
 
+    /** Uses the requested clip folder if this process can write there, else the internal one. */
+    private void chooseMediaDir() {
+        if (mediaDir == null) mediaDir = outDir;
+        if (!mediaDir.equals(outDir) && !canWrite(mediaDir)) {
+            log("cannot write clips to " + mediaDir + ", using " + outDir);
+            mediaFallback = true;
+            mediaDir = outDir;
+        }
+        if (capPct > 0) {
+            try {
+                long total = new StatFs(mediaDir).getTotalBytes();
+                capBytes = total * capPct / 100;
+                minFreeBytes = minFreeFor(mediaDir, total);
+            } catch (Exception e) {
+                log("statfs " + mediaDir + ": " + e);
+            }
+        }
+        log("clips in " + mediaDir + " cap=" + (capBytes >> 20) + "MB minfree=" + (minFreeBytes >> 20) + "MB");
+    }
+
+    /** Free space always left: car storage 5% (at least 2 GB), a removable card 2% (at least 512 MB). */
+    public static long minFreeFor(String path, long total) {
+        boolean internal = path.startsWith("/sdcard") || path.startsWith("/storage/emulated") || path.startsWith("/data");
+        return internal ? Math.max(2048L << 20, total / 20) : Math.max(512L << 20, total / 50);
+    }
+
+    private static boolean canWrite(String dir) {
+        try {
+            File d = new File(dir);
+            d.mkdirs();
+            File t = new File(d, ".write_test");
+            FileOutputStream os = new FileOutputStream(t);
+            os.write(1);
+            os.close();
+            return t.delete();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private void housekeepingLoop() {
         long lastClean = 0;
         while (!stopping) {
@@ -720,14 +768,14 @@ public final class RecorderDaemon {
     }
 
     private void enforceStorageCap() {
-        File root = new File(outDir, "Recordings");
+        File root = new File(mediaDir, "Recordings");
         List<File> files = new ArrayList<File>();
         collect(root, files);
         long total = 0;
         for (File f : files) total += f.length();
         List<File> kept = new ArrayList<File>();
-        collect(new File(outDir, "Saved"), kept);
-        collect(new File(outDir, "Events"), kept);
+        collect(new File(mediaDir, "Saved"), kept);
+        collect(new File(mediaDir, "Events"), kept);
         for (File f : kept) total += f.length();
         Collections.sort(files, new Comparator<File>() {
             public int compare(File a, File b) { return Long.compare(a.lastModified(), b.lastModified()); }
@@ -735,7 +783,7 @@ public final class RecorderDaemon {
         long minFree = minFreeBytes;
         long free;
         try {
-            StatFs fs = new StatFs(outDir);
+            StatFs fs = new StatFs(mediaDir);
             free = fs.getAvailableBytes();
         } catch (Exception e) {
             free = Long.MAX_VALUE;
@@ -772,7 +820,8 @@ public final class RecorderDaemon {
                 + ",\"segStart\":" + segmentStartMs + ",\"events\":" + eventCount
                 + ",\"lastEventMs\":" + lastEventMs + ",\"gps\":" + (locMs > 0 && System.currentTimeMillis() - locMs < 10_000)
                 + ",\"camera\":" + openedCameraId + ",\"size\":\"" + outW + "x" + outH
-                + "\",\"error\":\"" + esc(lastError) + "\",\"now\":" + System.currentTimeMillis() + "}";
+                + "\",\"media\":\"" + esc(mediaDir) + "\",\"mediaFallback\":" + mediaFallback
+                + ",\"error\":\"" + esc(lastError) + "\",\"now\":" + System.currentTimeMillis() + "}";
     }
 
     private static String esc(String s) {

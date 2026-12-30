@@ -106,30 +106,30 @@ public final class Daemon {
         try { return new JSONObject(r); } catch (Exception e) { return null; }
     }
 
-    /** {total, free} bytes of the shared storage where recordings live. */
-    public static long[] storage() {
+    /** {total, free} bytes of the volume where new recordings go. */
+    public static long[] storage(Context c) {
+        String dir = Storage.mediaDir(c);
         try {
-            android.os.StatFs fs = new android.os.StatFs("/sdcard");
+            android.os.StatFs fs = new android.os.StatFs(dir.equals(OUT_DIR) ? "/sdcard" : dir);
             return new long[]{fs.getTotalBytes(), fs.getAvailableBytes()};
         } catch (Exception e) {
             return new long[]{0, 0};
         }
     }
 
-    /** Free space always left for the car's own system: 5% of the storage, at least 2 GB. */
-    public static long minFreeBytes(long total) {
-        return Math.max(2048L * 1048576L, total / 20);
+    /** True when the clip volume is so full that only the newest clip or two can be kept. */
+    public static boolean storageLow(Context c) {
+        long[] st = storage(c);
+        long floor = RecorderDaemon.minFreeFor(Storage.mediaDir(c), st[0]);
+        long margin = Storage.mediaDir(c).equals(OUT_DIR) ? 1024L * 1048576L : 256L * 1048576L;
+        return st[0] > 0 && st[1] < floor + margin;
     }
 
-    /** True when the car is so full that only the newest clip or two can be kept. */
-    public static boolean storageLow() {
-        long[] st = storage();
-        return st[0] > 0 && st[1] < minFreeBytes(st[0]) + 1024L * 1048576L;
-    }
-
-    /** Bytes used by recordings in all folders. */
-    public static long recordingsBytes() {
-        return dirSize(new File(OUT_DIR));
+    /** Bytes used by recordings in all clip folders (current one and older ones on internal). */
+    public static long recordingsBytes(Context c) {
+        long t = 0;
+        for (String r : Storage.roots(c)) t += dirSize(new File(r));
+        return t;
     }
 
     private static long dirSize(File d) {
@@ -161,10 +161,10 @@ public final class Daemon {
     static String buildArgs(Context c, boolean paused) {
         SharedPreferences p = prefs(c);
         int seg = Integer.parseInt(p.getString("segment_minutes", "3")) * 60;
-        long[] st = storage();
+        long[] st = storage(c);
         int pct = Integer.parseInt(p.getString("storage_pct", "50"));
         long capMb = st[0] * pct / 100 / 1048576L;
-        long minFreeMb = minFreeBytes(st[0]) / 1048576L;
+        long minFreeMb = RecorderDaemon.minFreeFor(OUT_DIR, st[0]) / 1048576L;
         String quality = p.getString("quality", "standard");
         int w = 1920, h = 1440, br = 6_000_000;
         if ("high".equals(quality)) { w = 2560; h = 1920; br = 10_000_000; }
@@ -173,7 +173,8 @@ public final class Daemon {
         int cam = Integer.parseInt(p.getString("camera_id", "0"));
         String order = p.getString("strip_order", "3,0,1,2").replace(" ", "");
         if (!order.matches("[0-3],[0-3],[0-3],[0-3]")) order = "3,0,1,2";
-        return "out=" + OUT_DIR + " token=" + token(c) + " seg=" + seg + " capmb=" + capMb
+        // pct= lets the recorder size the limit from the folder it really ends up using.
+        return "out=" + OUT_DIR + " pct=" + pct + " token=" + token(c) + " seg=" + seg + " capmb=" + capMb
                 + " w=" + w + " h=" + h + " fps=" + fps + " br=" + br + " cam=" + cam
                 + " order=" + order + " paused=" + (paused ? "1" : "0")
                 + " minfreemb=" + minFreeMb + " wm=" + (p.getBoolean("watermark", true) ? "1" : "0");
@@ -184,13 +185,14 @@ public final class Daemon {
         String apk = c.getApplicationInfo().sourceDir;
         String cp = new File(BMM_JAR).isFile() ? BMM_JAR + ":" + apk : apk;
         // The vehicle process is started too, unless one from this app version already answers.
-        String cmd = "mkdir -p " + OUT_DIR + "; "
+        String cmd = "mkdir -p " + OUT_DIR + "; " + Storage.probeScript(c)
                 + "CLASSPATH=" + cp + " nohup app_process /system/bin --nice-name=" + PROCESS_NAME
-                + " " + RecorderDaemon.class.getName() + " " + buildArgs(c, paused)
+                + " " + RecorderDaemon.class.getName() + " " + buildArgs(c, paused) + " \"media=$M\""
                 + " > " + OUT_DIR + "/daemon.log 2>&1 < /dev/null & "
                 + (isCurrent(vehicle()) ? "" : vehicleCmd(c)) + " echo launched";
         String out = new AdbClient(c).shell("127.0.0.1", adbPort(c), cmd, authWaitMs);
         adbLog(c, "launch recorder: " + out);
+        Storage.afterLaunch(c, out);
         return out;
     }
 

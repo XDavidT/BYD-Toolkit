@@ -110,7 +110,7 @@ final class Diagnostics {
             JSONObject rep = Daemon.vehicleReport(reportPath);
             if (rep != null && rep.optBoolean("ok")) tail(z, "vehicle-report.txt", new File(reportPath));
             else put(z, "vehicle-report.txt", "vehicle report not available: " + rep);
-            put(z, "recordings.txt", recordings());
+            put(z, "recordings.txt", recordings(a));
             put(z, "app-logcat.txt", exec(new String[]{"logcat", "-d", "-t", "3000", "--pid=" + android.os.Process.myPid()}));
             File pl = new File(ParkingFiles.LOG);
             if (pl.isFile() || new File(ParkingFiles.LOG + ".1").isFile()) {
@@ -144,9 +144,17 @@ final class Diagnostics {
                 .append(Build.PRODUCT).append(" / ").append(Build.DEVICE).append(" / ").append(Build.HARDWARE).append('\n');
         s.append("build: ").append(Build.DISPLAY).append('\n');
         s.append("fingerprint: ").append(Build.FINGERPRINT).append('\n');
-        long[] st = Daemon.storage();
+        long[] st = Daemon.storage(a);
         s.append("storage: total ").append(Ui.gb(st[0])).append(", free ").append(Ui.gb(st[1]))
-                .append(", recordings ").append(Ui.gb(Daemon.recordingsBytes())).append('\n');
+                .append(", recordings ").append(Ui.gb(Daemon.recordingsBytes(a))).append('\n');
+        android.content.SharedPreferences sp = Daemon.prefs(a);
+        s.append("clip volume chosen: ").append(Storage.selected(a)).append(", clips in: ").append(Storage.mediaDir(a))
+                .append(", warn: ").append(sp.getString(Storage.PREF_WARN, "")).append(", probe: ")
+                .append(sp.getString(Storage.PREF_PROBE, "")).append('\n');
+        for (Storage.Vol v : Storage.volumes(a)) {
+            s.append("volume: ").append(v.id).append(" '").append(v.label).append("' ").append(v.root)
+                    .append(" total ").append(Ui.gb(v.total)).append(" free ").append(Ui.gb(v.free)).append('\n');
+        }
         s.append("recorder state: ").append(RecorderService.lastState).append('\n');
         s.append("recorder error: ").append(RecorderService.lastError).append('\n');
         s.append("recorder status: ").append(RecorderService.lastStatus).append('\n');
@@ -157,7 +165,7 @@ final class Diagnostics {
                 .append(RecorderService.lastFixMs == 0 ? "never" : String.valueOf(System.currentTimeMillis() - RecorderService.lastFixMs)).append('\n');
         s.append("overlay allowed: ").append(android.provider.Settings.canDrawOverlays(a)).append('\n');
         s.append("daemon protocol: ").append(com.davidt.bydtoolkit.daemon.Proto.VERSION)
-                .append(", storage low: ").append(Daemon.storageLow()).append('\n');
+                .append(", storage low: ").append(Daemon.storageLow(a)).append('\n');
         s.append("bmmcamera.jar: ").append(new File("/system/framework/bmmcamera.jar").isFile()).append('\n');
         return s.toString();
     }
@@ -229,11 +237,13 @@ final class Diagnostics {
     }
 
     /** File names and sizes only, no video content. */
-    private static String recordings() {
+    private static String recordings(Activity a) {
         StringBuilder s = new StringBuilder();
+        for (String root : Storage.roots(a))
         for (String folder : new String[]{"Recordings", "Events", "Saved"}) {
             java.util.List<File> files = new java.util.ArrayList<File>();
-            list(new File(Daemon.OUT_DIR, folder), files);
+            list(new File(root, folder), files);
+            s.append(root).append('/');
             java.util.Collections.sort(files);
             s.append(folder).append(": ").append(files.size()).append(" files\n");
             int from = Math.max(0, files.size() - 40);
@@ -258,7 +268,7 @@ final class Diagnostics {
     private static String shellInfo(Activity a) {
         String cmd = "echo '== processes'; ps -A -o PID,USER,NAME,ARGS | grep -i -E 'bydtk|magic|omycar|cameraserver|bmm' | grep -v grep; "
                 + "echo '== props'; getprop | grep -i -E 'ro.product|ro.build.version|vehicle|byd|dilink|persist.sys.timezone' | head -80; "
-                + "echo '== storage'; df -h /sdcard /data 2>/dev/null; "
+                + "echo '== storage'; df -h /sdcard /data /storage/* 2>/dev/null; ls -la /storage /mnt/media_rw 2>&1; id; "
                 + "echo '== biggest folders'; du -sk /sdcard/* /sdcard/Android/data/* /sdcard/Android/media/* 2>/dev/null | sort -n | tail -25; "
                 + "echo '== log'; logcat -d -t 6000 2>/dev/null | grep -i -E 'bydtk|bydtoolkit|AVMCamera|bmmcamera|BmmCamera|bydauto|BYDAuto|MediaCodec|MPEG4Writer' | tail -1500";
         try {

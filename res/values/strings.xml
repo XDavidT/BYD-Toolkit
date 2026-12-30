@@ -69,8 +69,8 @@
     <string name="pref_overlay_sum">Show the small recording dot on screen</string>
     <string name="pref_segment">Clip length</string>
     <string name="pref_cap">Storage limit</string>
-    <string name="pref_cap_sum">%s of the car\'s storage. Oldest clips are deleted above it; saved and event clips are kept. At least 10%% always stays free.</string>
-    <string name="pref_cap_dialog">Car storage %1$s · %2$s free</string>
+    <string name="pref_cap_sum">%s of the chosen storage. Oldest clips are deleted above it; saved and event clips are kept. Some space always stays free.</string>
+    <string name="pref_cap_dialog">Storage %1$s · %2$s free</string>
     <string name="pref_quality">Video quality</string>
     <string name="pref_fps">Frame rate</string>
     <string name="pref_cat_stamp">Stamp and events</string>
@@ -233,4 +233,12 @@
     <string name="pref_parking_test">Parking wake test</string>
     <string name="pref_parking_test_sum">After the car is switched off, writes one line a minute to a log so we can see how long the multimedia unit keeps running by itself. Uses no extra power. Send a diagnostics report at the next start.</string>
     <string name="update_install_failed">Version %1$s could not be installed automatically: %2$s\n\nYou can install it with SAI from %3$s.</string>
+    <string name="pref_volume" formatted="true">Save recordings to</string>
+    <string name="vol_internal" formatted="true">Car storage (internal)</string>
+    <string name="vol_sd" formatted="true">SD card</string>
+    <string name="vol_entry" formatted="true">%1$s · %2$s free of %3$s</string>
+    <string name="vol_clips_in" formatted="true">Clips folder: %s</string>
+    <string name="vol_none_found" formatted="true">No SD card found. Insert one and reopen settings.</string>
+    <string name="vol_warn_missing" formatted="true">The SD card chosen for recordings isn\'t available, so clips are saved to the car\'s storage.</string>
+    <string name="vol_warn_not_writable" formatted="true">The recorder can\'t write to the SD card, so clips are saved to the car\'s storage. Send diagnostics so it can be fixed.</string>
 </resources>

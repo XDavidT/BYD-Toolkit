@@ -241,6 +241,7 @@ public class RecorderService extends Service {
     private void publish(final String state, JSONObject st) {
         lastState = state;
         lastStatus = st;
+        if (st != null) Storage.fromStatus(this, st);
         main.post(new Runnable() {
             @Override public void run() {
                 if (dot != null) dot.setState(state);
