@@ -255,15 +255,14 @@
     <string name="as_failed" formatted="true">Could not read the car\'s settings: %s</string>
     <string name="day_prev" formatted="true">Earlier day</string>
     <string name="day_next" formatted="true">Later day</string>
-    <string name="day_latest" formatted="true">Latest</string>
-    <string name="day_pick" formatted="true">Pick a date</string>
     <string name="today" formatted="true">Today</string>
     <string name="events_short" formatted="true">%d events</string>
     <string name="day_summary" formatted="true">%1$d clips · %2$s · %3$s</string>
-    <string name="timeline_24h" formatted="true">Show 24 hours</string>
-    <string name="timeline_fit" formatted="true">Zoom to recordings</string>
-    <string name="timeline_hint" formatted="true">Touch and slide on the bar to find a time, lift to play from there. Amber = event, green = saved.</string>
-    <string name="timeline_nothing" formatted="true">Nothing was recorded at that time; the nearest clip is marked.</string>
-    <string name="day_none_nearest" formatted="true">No recordings that day; showing the nearest day with recordings.</string>
     <string name="minutes_short" formatted="true">%d min</string>
+    <string name="yesterday" formatted="true">Yesterday</string>
+    <string name="pick_day" formatted="true">Pick a day</string>
+    <string name="clips_count" formatted="true">%d clips</string>
+    <string name="no_recordings_short" formatted="true">No recordings</string>
+    <string name="events_one">1 event</string>
+    <string name="clips_one">1 clip</string>
 </resources>

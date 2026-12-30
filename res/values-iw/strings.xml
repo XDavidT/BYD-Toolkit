@@ -254,15 +254,14 @@
     <string name="as_failed" formatted="true">לא הצלחתי לקרוא את הגדרות הרכב: %s</string>
     <string name="day_prev" formatted="true">יום קודם</string>
     <string name="day_next" formatted="true">יום הבא</string>
-    <string name="day_latest" formatted="true">האחרון</string>
-    <string name="day_pick" formatted="true">בחירת תאריך</string>
     <string name="today" formatted="true">היום</string>
     <string name="events_short" formatted="true">%d אירועים</string>
     <string name="day_summary" formatted="true">%1$d קליפים · %2$s · %3$s</string>
-    <string name="timeline_24h" formatted="true">הצגת 24 שעות</string>
-    <string name="timeline_fit" formatted="true">התמקדות בהקלטות</string>
-    <string name="timeline_hint" formatted="true">לגעת בפס ולגרור כדי למצוא שעה, ולהרים את האצבע כדי לנגן משם. כתום = אירוע, ירוק = שמור.</string>
-    <string name="timeline_nothing" formatted="true">לא הוקלט כלום בשעה הזו. הקליפ הקרוב מסומן.</string>
-    <string name="day_none_nearest" formatted="true">אין הקלטות ביום הזה, מוצג היום הקרוב שיש בו הקלטות.</string>
     <string name="minutes_short" formatted="true">%d דק׳</string>
+    <string name="yesterday" formatted="true">אתמול</string>
+    <string name="pick_day" formatted="true">בחירת יום</string>
+    <string name="clips_count" formatted="true">%d קליפים</string>
+    <string name="no_recordings_short" formatted="true">אין הקלטות</string>
+    <string name="events_one">אירוע אחד</string>
+    <string name="clips_one">קליפ אחד</string>
 </resources>

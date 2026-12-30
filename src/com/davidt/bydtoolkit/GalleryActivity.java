@@ -2,11 +2,12 @@ package com.davidt.bydtoolkit;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.DatePickerDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.media.ThumbnailUtils;
 import android.os.Bundle;
 import android.os.Handler;
@@ -16,13 +17,13 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
-import android.widget.Button;
-import android.widget.DatePicker;
 import android.widget.FrameLayout;
+import android.widget.GridLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.File;
@@ -39,35 +40,34 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Recordings one day at a time: a strip of the days that have recordings, a 24-hour timeline of
- * the chosen day (tap a moment to play from it), and the day's clips grouped by hour.
+ * Recordings one day at a time. A slim bar on top holds the day (tap it for a list of days),
+ * earlier/later day arrows and the all/events/saved filter. The rest of the screen is the day's
+ * hours that have recordings, newest hour first, each a row of clips that scrolls sideways.
  */
 public class GalleryActivity extends Activity {
 
     private int mode = 0; // 0 all, 1 saved, 2 events
-    private boolean fit = true; // timeline zoomed to the recorded hours
     private String day; // yyyyMMdd shown now
     /** day -> clips of that day, oldest first */
     private final TreeMap<String, List<File>> days = new TreeMap<String, List<File>>();
     /** every clip of the filter, newest first: the player's list, so playback runs on across days */
     private final ArrayList<String> playlist = new ArrayList<String>();
+    /** the day's hours, newest first; each hour's clips oldest first */
     private final List<List<File>> hours = new ArrayList<List<File>>();
 
-    private Button allBtn, savedBtn, eventsBtn, prevBtn, nextBtn, fitBtn;
-    private TextView dayTitle, daySummary, empty;
-    private LinearLayout dayStrip;
-    private HorizontalScrollView dayScroll;
-    private TimelineView timeline;
+    private TextView prevBtn, nextBtn, dayBtn, summary, empty;
+    private final TextView[] filters = new TextView[3];
     private ListView hourList;
     private HourAdapter adapter;
-    private String highlight; // clip path picked on the timeline
-    private final LruCache<String, Bitmap> thumbs = new LruCache<String, Bitmap>(120);
+    private final LruCache<String, Bitmap> thumbs = new LruCache<String, Bitmap>(160);
     private final ExecutorService thumbLoader = Executors.newSingleThreadExecutor();
     private final ExecutorService lister = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler();
     private int loadSeq;
 
     private static final SimpleDateFormat KEY = new SimpleDateFormat("yyyyMMdd", Locale.US);
+    /** Keeps numbers like "08:39–19:10" and "12.7 GB" in their own order inside Hebrew text. */
+    static String ltr(String s) { return "\u2066" + s + "\u2069"; }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -75,98 +75,122 @@ public class GalleryActivity extends Activity {
         if (b != null) {
             day = b.getString("day");
             mode = b.getInt("mode", mode);
-            fit = b.getBoolean("fit", true);
         }
         LinearLayout root = Ui.column(this);
         root.setBackgroundColor(Ui.BG);
         getWindow().setStatusBarColor(Ui.BG);
-        int pad = Ui.dp(this, 24);
-        root.setPadding(pad, Ui.dp(this, 12), pad, 0);
 
-        // Title and filters
-        LinearLayout top = Ui.row(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = Ui.title(this, getString(R.string.gallery));
-        top.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        allBtn = Ui.button(this, getString(R.string.filter_all), new View.OnClickListener() {
-            @Override public void onClick(View v) { mode = 0; reload(); }
-        });
-        eventsBtn = Ui.button(this, getString(R.string.filter_events), new View.OnClickListener() {
-            @Override public void onClick(View v) { mode = 2; reload(); }
-        });
-        savedBtn = Ui.button(this, getString(R.string.filter_saved), new View.OnClickListener() {
-            @Override public void onClick(View v) { mode = 1; reload(); }
-        });
-        top.addView(allBtn);
-        top.addView(eventsBtn);
-        top.addView(savedBtn);
-        root.addView(top);
-
-        // Day navigation: earlier day, the day's name, later day, today, pick a date
-        LinearLayout nav = Ui.row(this);
-        nav.setGravity(Gravity.CENTER_VERTICAL);
-        nav.setPadding(0, Ui.dp(this, 10), 0, 0);
-        prevBtn = Ui.button(this, getString(R.string.day_prev), new View.OnClickListener() {
+        // ---- slim top bar ----
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(20), dp(10), dp(20), dp(6));
+        TextView title = Ui.bold(this, getString(R.string.gallery), 22, Ui.TEXT);
+        title.setPadding(0, 0, dp(20), 0);
+        bar.addView(title);
+        // Earlier day sits at the start side and points there (right in Hebrew), later day at the end side.
+        boolean rtl = getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        prevBtn = iconBtn(rtl ? "\u203A" : "\u2039", getString(R.string.day_prev));
+        prevBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { step(-1); }
         });
-        nav.addView(prevBtn);
-        dayTitle = Ui.bold(this, "", 24, Ui.TEXT);
-        dayTitle.setGravity(Gravity.CENTER);
-        nav.addView(dayTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        nextBtn = Ui.button(this, getString(R.string.day_next), new View.OnClickListener() {
+        bar.addView(prevBtn);
+        dayBtn = new TextView(this);
+        dayBtn.setTextSize(18);
+        dayBtn.setTextColor(Ui.TEXT);
+        dayBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        dayBtn.setGravity(Gravity.CENTER);
+        dayBtn.setSingleLine(true);
+        dayBtn.setPadding(dp(18), 0, dp(18), 0);
+        dayBtn.setBackground(Ui.round(this, Ui.CARD_2, 20, Ui.STROKE));
+        dayBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { pickDay(); }
+        });
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        dlp.setMarginStart(dp(8));
+        dlp.setMarginEnd(dp(8));
+        bar.addView(dayBtn, dlp);
+        nextBtn = iconBtn(rtl ? "\u2039" : "\u203A", getString(R.string.day_next));
+        nextBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { step(1); }
         });
-        nav.addView(nextBtn);
-        nav.addView(Ui.button(this, getString(R.string.day_latest), new View.OnClickListener() {
-            @Override public void onClick(View v) { if (!days.isEmpty()) show(days.lastKey(), true); }
-        }));
-        nav.addView(Ui.button(this, getString(R.string.day_pick), new View.OnClickListener() {
-            @Override public void onClick(View v) { pickDate(); }
-        }));
-        root.addView(nav);
+        bar.addView(nextBtn);
+        bar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        // segmented filter
+        LinearLayout seg = new LinearLayout(this);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        seg.setBackground(Ui.round(this, Ui.CARD_2, 20, Ui.STROKE));
+        seg.setPadding(dp(3), dp(3), dp(3), dp(3));
+        int[] names = {R.string.filter_all, R.string.filter_events, R.string.filter_saved};
+        final int[] modes = {0, 2, 1};
+        for (int i = 0; i < 3; i++) {
+            final int m = modes[i];
+            TextView t = new TextView(this);
+            t.setText(names[i]);
+            t.setTextSize(15);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(16), 0, dp(16), 0);
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { mode = m; reload(); }
+            });
+            t.setTag(m);
+            filters[i] = t;
+            seg.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+        }
+        bar.addView(seg);
+        root.addView(bar);
 
-        // Days that have recordings
-        dayScroll = new HorizontalScrollView(this);
-        dayScroll.setHorizontalScrollBarEnabled(false);
-        dayStrip = Ui.row(this);
-        dayStrip.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 4));
-        dayScroll.addView(dayStrip);
-        root.addView(dayScroll);
+        summary = Ui.text(this, "", 14, Ui.TEXT_2);
+        summary.setPadding(dp(22), 0, dp(22), dp(6));
+        root.addView(summary);
 
-        // Summary and timeline
-        LinearLayout sumRow = Ui.row(this);
-        sumRow.setGravity(Gravity.CENTER_VERTICAL);
-        daySummary = Ui.text(this, "", 16, Ui.TEXT_2);
-        sumRow.addView(daySummary, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        fitBtn = Ui.button(this, "", new View.OnClickListener() {
-            @Override public void onClick(View v) { fit = !fit; renderDay(); }
-        });
-        sumRow.addView(fitBtn);
-        root.addView(sumRow);
-        timeline = new TimelineView(this);
-        timeline.setListener(new TimelineView.Listener() {
-            @Override public void onPick(long ms) { playAt(ms); }
-        });
-        root.addView(timeline, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 120)));
-        root.addView(Ui.text(this, getString(R.string.timeline_hint), 14, Ui.MUTED));
-
-        empty = Ui.text(this, getString(R.string.no_recordings), 18, Color.GRAY);
-        empty.setPadding(0, Ui.dp(this, 24), 0, 0);
+        empty = Ui.text(this, getString(R.string.no_recordings), 18, Ui.TEXT_2);
+        empty.setGravity(Gravity.CENTER);
+        empty.setPadding(0, dp(60), 0, 0);
         root.addView(empty);
 
         hourList = new ListView(this);
         hourList.setDivider(null);
+        hourList.setSelector(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        hourList.setClipToPadding(false);
+        hourList.setPadding(0, 0, 0, dp(12));
         adapter = new HourAdapter();
         hourList.setAdapter(adapter);
         root.addView(hourList, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
+        paintFilters();
+    }
+
+    private int dp(float v) { return Ui.dp(this, v); }
+
+    private TextView iconBtn(String glyph, String desc) {
+        TextView t = new TextView(this);
+        t.setText(glyph);
+        t.setTextSize(26);
+        t.setTextColor(Ui.TEXT);
+        t.setGravity(Gravity.CENTER);
+        t.setIncludeFontPadding(false);
+        t.setTextDirection(View.TEXT_DIRECTION_LTR); // draw the arrow as written, not mirrored
+        t.setPadding(0, 0, 0, dp(3));
+        t.setContentDescription(desc);
+        t.setBackground(Ui.round(this, Ui.CARD_2, 20, Ui.STROKE));
+        t.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
+        return t;
+    }
+
+    private void paintFilters() {
+        for (TextView t : filters) {
+            boolean on = (Integer) t.getTag() == mode;
+            t.setBackground(on ? Ui.round(this, Ui.ACCENT, 17, 0) : null);
+            t.setTextColor(on ? Color.BLACK : Ui.TEXT_2);
+            t.setTypeface(on ? Typeface.create("sans-serif-medium", Typeface.BOLD) : Typeface.DEFAULT);
+        }
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putString("day", day);
         out.putInt("mode", mode);
-        out.putBoolean("fit", fit);
     }
 
     @Override protected void onResume() {
@@ -204,9 +228,7 @@ public class GalleryActivity extends Activity {
     }
 
     private void reload() {
-        allBtn.setEnabled(mode != 0);
-        savedBtn.setEnabled(mode != 1);
-        eventsBtn.setEnabled(mode != 2);
+        paintFilters();
         final int seq = ++loadSeq;
         final int m = mode;
         final String current = RecorderService.lastStatus != null ? RecorderService.lastStatus.optString("file", "") : "";
@@ -227,7 +249,6 @@ public class GalleryActivity extends Activity {
                             l.add(0, f); // all is newest first, so this keeps each day oldest first
                         }
                         if (day == null || !days.containsKey(day)) day = days.isEmpty() ? null : days.lastKey();
-                        buildStrip();
                         renderDay();
                     }
                 });
@@ -235,47 +256,8 @@ public class GalleryActivity extends Activity {
         });
     }
 
-    private void buildStrip() {
-        dayStrip.removeAllViews();
-        SimpleDateFormat wd = new SimpleDateFormat("EEE", Locale.getDefault());
-        SimpleDateFormat dm = new SimpleDateFormat("d.M", Locale.getDefault());
-        for (final String k : days.descendingKeySet()) {
-            Date d = keyDate(k);
-            List<File> l = days.get(k);
-            int ev = 0;
-            for (File f : l) if (isEvent(f)) ev++;
-            LinearLayout chip = Ui.column(this);
-            chip.setGravity(Gravity.CENTER);
-            chip.setPadding(Ui.dp(this, 18), Ui.dp(this, 8), Ui.dp(this, 18), Ui.dp(this, 8));
-            boolean sel = k.equals(day);
-            chip.setBackground(Ui.round(this, sel ? Ui.ACCENT : Ui.CARD_2, 16, 0));
-            int fg = sel ? Color.BLACK : Ui.TEXT;
-            chip.addView(Ui.text(this, isToday(k) ? getString(R.string.today) : wd.format(d), 14, sel ? Color.BLACK : Ui.TEXT_2));
-            chip.addView(Ui.bold(this, dm.format(d), 20, fg));
-            TextView cnt = Ui.text(this, ev > 0 ? l.size() + " · " + getString(R.string.events_short, ev) : String.valueOf(l.size()),
-                    13, sel ? Color.BLACK : ev > 0 ? Ui.AMBER : Ui.TEXT_2);
-            chip.addView(cnt);
-            for (int i = 0; i < chip.getChildCount(); i++) ((TextView) chip.getChildAt(i)).setGravity(Gravity.CENTER);
-            chip.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { show(k, true); }
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMarginEnd(Ui.dp(this, 10));
-            chip.setMinimumWidth(Ui.dp(this, 96));
-            dayStrip.addView(chip, lp);
-            if (sel) {
-                final View target = chip;
-                dayScroll.post(new Runnable() {
-                    @Override public void run() { dayScroll.requestChildRectangleOnScreen(dayStrip, new android.graphics.Rect(target.getLeft(), 0, target.getRight(), target.getHeight()), false); }
-                });
-            }
-        }
-    }
-
-    private void show(String k, boolean rebuildStrip) {
+    private void show(String k) {
         day = k;
-        highlight = null;
-        if (rebuildStrip) buildStrip();
         renderDay();
         hourList.setSelection(0);
     }
@@ -284,55 +266,59 @@ public class GalleryActivity extends Activity {
     private void step(int dir) {
         if (day == null) return;
         String k = dir < 0 ? days.lowerKey(day) : days.higherKey(day);
-        if (k != null) show(k, true);
+        if (k != null) show(k);
+    }
+
+    private String dayName(String k) {
+        if (isToday(k)) return getString(R.string.today) + ", " + new SimpleDateFormat("d MMMM", Locale.getDefault()).format(keyDate(k));
+        if (isYesterday(k)) return getString(R.string.yesterday) + ", " + new SimpleDateFormat("d MMMM", Locale.getDefault()).format(keyDate(k));
+        return new SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(keyDate(k));
     }
 
     private void renderDay() {
-        fitBtn.setText(fit ? R.string.timeline_24h : R.string.timeline_fit);
         boolean none = day == null;
         empty.setVisibility(none ? View.VISIBLE : View.GONE);
-        timeline.setVisibility(none ? View.INVISIBLE : View.VISIBLE);
-        prevBtn.setEnabled(!none && days.lowerKey(day) != null);
-        nextBtn.setEnabled(!none && days.higherKey(day) != null);
+        hourList.setVisibility(none ? View.GONE : View.VISIBLE);
+        setEnabled(prevBtn, !none && days.lowerKey(day) != null);
+        setEnabled(nextBtn, !none && days.higherKey(day) != null);
         hours.clear();
         if (none) {
-            dayTitle.setText("");
-            daySummary.setText("");
+            dayBtn.setText(R.string.no_recordings_short);
+            summary.setText("");
             adapter.notifyDataSetChanged();
             return;
         }
-        Date d = keyDate(day);
-        dayTitle.setText(new SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()).format(d));
+        dayBtn.setText(dayName(day) + "  \u25BE");
         List<File> l = days.get(day);
-        List<TimelineView.Seg> segs = new ArrayList<TimelineView.Seg>();
         long bytes = 0;
         int ev = 0;
         List<File> hour = null;
         int lastHour = -1;
         Calendar cal = Calendar.getInstance();
         for (File f : l) {
-            TimelineView.Seg g = new TimelineView.Seg();
-            g.start = parseStart(f).getTime();
-            g.end = endOf(f, g.start);
-            g.kind = isEvent(f) ? 1 : isSaved(f) ? 2 : 0;
-            segs.add(g);
             bytes += f.length();
-            if (g.kind == 1) ev++;
-            cal.setTimeInMillis(g.start);
+            if (isEvent(f)) ev++;
+            cal.setTime(parseStart(f));
             int h = cal.get(Calendar.HOUR_OF_DAY);
             if (h != lastHour) {
                 hour = new ArrayList<File>();
-                hours.add(hour);
+                hours.add(0, hour); // newest hour first
                 lastHour = h;
             }
             hour.add(f);
         }
-        timeline.setDay(d.getTime(), segs, fit);
         SimpleDateFormat hm = new SimpleDateFormat("HH:mm", Locale.US);
-        String span = segs.isEmpty() ? "" : hm.format(new Date(segs.get(0).start)) + "–" + hm.format(new Date(segs.get(segs.size() - 1).end));
-        daySummary.setText(getString(R.string.day_summary, l.size(), span, Ui.gb(bytes))
-                + (ev > 0 ? "  ·  " + getString(R.string.events_short, ev) : ""));
+        String span = l.isEmpty() ? "" : ltr(hm.format(parseStart(l.get(0))) + "–"
+                + hm.format(new Date(endOf(l.get(l.size() - 1), parseStart(l.get(l.size() - 1)).getTime()))));
+        String s = getString(R.string.day_summary, l.size(), span, ltr(Ui.gb(bytes)));
+        if (ev > 0) s += "  ·  " + events(ev);
+        summary.setText(s);
         adapter.notifyDataSetChanged();
+    }
+
+    private void setEnabled(TextView t, boolean on) {
+        t.setEnabled(on);
+        t.setAlpha(on ? 1f : 0.3f);
     }
 
     /** Clip end: its last write time, kept within 15 minutes of its start. */
@@ -346,62 +332,60 @@ public class GalleryActivity extends Activity {
         try { return KEY.parse(k); } catch (Exception e) { return new Date(); }
     }
 
+    private String events(int n) { return n == 1 ? getString(R.string.events_one) : getString(R.string.events_short, n); }
+
+    private String clips(int n) { return n == 1 ? getString(R.string.clips_one) : getString(R.string.clips_count, n); }
+
+    private static boolean isYesterday(String k) {
+        Calendar y = Calendar.getInstance();
+        y.add(Calendar.DAY_OF_MONTH, -1);
+        return k.equals(KEY.format(y.getTime()));
+    }
+
     private static boolean isToday(String k) {
         return k.equals(KEY.format(new Date()));
     }
 
-    private void pickDate() {
-        Calendar c = Calendar.getInstance();
-        if (day != null) c.setTime(keyDate(day));
-        DatePickerDialog dp = new DatePickerDialog(this, new DatePickerDialog.OnDateSetListener() {
-            @Override public void onDateSet(DatePicker v, int y, int m, int dd) {
-                Calendar p = Calendar.getInstance();
-                p.set(y, m, dd);
-                String k = KEY.format(p.getTime());
-                if (days.containsKey(k)) {
-                    show(k, true);
-                    return;
+    /** Days that have recordings, newest first, as a grid of tiles. */
+    private void pickDay() {
+        if (days.isEmpty()) return;
+        final AlertDialog[] dlg = new AlertDialog[1];
+        GridLayout grid = new GridLayout(this);
+        grid.setColumnCount(5);
+        grid.setPadding(dp(16), dp(8), dp(16), dp(8));
+        SimpleDateFormat wd = new SimpleDateFormat("EEEE", Locale.getDefault());
+        SimpleDateFormat dm = new SimpleDateFormat("d.M", Locale.getDefault());
+        for (final String k : days.descendingKeySet()) {
+            List<File> l = days.get(k);
+            int ev = 0;
+            for (File f : l) if (isEvent(f)) ev++;
+            boolean sel = k.equals(day);
+            LinearLayout t = Ui.column(this);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(8), dp(10), dp(8), dp(10));
+            t.setBackground(Ui.round(this, sel ? Ui.ACCENT : Ui.CARD_2, 14, 0));
+            int fg = sel ? Color.BLACK : Ui.TEXT;
+            TextView a = Ui.text(this, isToday(k) ? getString(R.string.today) : isYesterday(k) ? getString(R.string.yesterday)
+                    : wd.format(keyDate(k)), 13, sel ? Color.BLACK : Ui.TEXT_2);
+            TextView bb = Ui.bold(this, dm.format(keyDate(k)), 20, fg);
+            TextView c = Ui.text(this, clips(l.size()) + (ev > 0 ? " · " + events(ev) : ""),
+                    12, sel ? Color.BLACK : ev > 0 ? Ui.AMBER : Ui.TEXT_2);
+            for (TextView x : new TextView[]{a, bb, c}) { x.setGravity(Gravity.CENTER); t.addView(x); }
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (dlg[0] != null) dlg[0].dismiss();
+                    show(k);
                 }
-                // nearest day that has recordings
-                String lo = days.lowerKey(k), hi = days.higherKey(k);
-                String best = lo == null ? hi : hi == null ? lo
-                        : Math.abs(keyDate(hi).getTime() - p.getTimeInMillis()) < Math.abs(p.getTimeInMillis() - keyDate(lo).getTime()) ? hi : lo;
-                if (best != null) {
-                    Ui.toast(GalleryActivity.this, getString(R.string.day_none_nearest));
-                    show(best, true);
-                }
-            }
-        }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH));
-        if (!days.isEmpty()) {
-            dp.getDatePicker().setMinDate(keyDate(days.firstKey()).getTime());
-            dp.getDatePicker().setMaxDate(keyDate(days.lastKey()).getTime() + 86_399_000L);
+            });
+            GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
+            lp.width = dp(132);
+            lp.setMargins(dp(5), dp(5), dp(5), dp(5));
+            grid.addView(t, lp);
         }
-        dp.show();
-    }
-
-    /** Plays from the moment picked on the timeline, or the nearest clip when nothing was recorded then. */
-    private void playAt(long ms) {
-        if (day == null) return;
-        List<File> l = days.get(day);
-        File best = null;
-        long offset = 0, bestGap = Long.MAX_VALUE;
-        for (File f : l) {
-            long s = parseStart(f).getTime(), e = endOf(f, s);
-            if (ms >= s && ms < e) { best = f; offset = ms - s; bestGap = 0; break; }
-            long gap = ms < s ? s - ms : ms - e;
-            if (gap < bestGap) { bestGap = gap; best = f; offset = 0; }
-        }
-        if (best == null) return;
-        if (bestGap > 0) {
-            // nothing then: show the nearest clip in the list rather than start something unexpected
-            highlight = best.getAbsolutePath();
-            timeline.setCursor(parseStart(best).getTime());
-            adapter.notifyDataSetChanged();
-            for (int i = 0; i < hours.size(); i++) if (hours.get(i).contains(best)) hourList.smoothScrollToPosition(i);
-            Ui.toast(this, getString(R.string.timeline_nothing));
-            return;
-        }
-        play(best, offset);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(grid);
+        dlg[0] = new AlertDialog.Builder(this).setTitle(R.string.pick_day).setView(sv)
+                .setNegativeButton(android.R.string.cancel, null).show();
     }
 
     private void play(File f, long offsetMs) {
@@ -412,6 +396,8 @@ public class GalleryActivity extends Activity {
         startActivity(i);
     }
 
+    // ---- hour rows ----
+
     private final class HourAdapter extends BaseAdapter {
         @Override public int getCount() { return hours.size(); }
         @Override public Object getItem(int i) { return hours.get(i); }
@@ -419,16 +405,28 @@ public class GalleryActivity extends Activity {
 
         @Override public View getView(int pos, View convert, ViewGroup parent) {
             List<File> clips = hours.get(pos);
-            LinearLayout row = Ui.row(GalleryActivity.this);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, Ui.dp(GalleryActivity.this, 8), 0, Ui.dp(GalleryActivity.this, 8));
-            String h = new SimpleDateFormat("HH:00", Locale.US).format(parseStart(clips.get(0)));
-            TextView label = Ui.bold(GalleryActivity.this, h, 22, Ui.TEXT);
-            label.setGravity(Gravity.CENTER);
-            row.addView(label, new LinearLayout.LayoutParams(Ui.dp(GalleryActivity.this, 96), ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout row = new LinearLayout(GalleryActivity.this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPaddingRelative(dp(16), dp(6), 0, dp(6));
+            // hour label
+            LinearLayout lab = Ui.column(GalleryActivity.this);
+            lab.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.TOP);
+            lab.setPadding(0, dp(8), 0, 0);
+            Calendar cal = Calendar.getInstance();
+            cal.setTime(parseStart(clips.get(0)));
+            TextView h = Ui.bold(GalleryActivity.this, String.format(Locale.US, "%02d:00", cal.get(Calendar.HOUR_OF_DAY)), 20, Ui.TEXT);
+            lab.addView(h);
+            int ev = 0;
+            for (File f : clips) if (isEvent(f)) ev++;
+            lab.addView(Ui.text(GalleryActivity.this, clips(clips.size()), 13, Ui.TEXT_2));
+            if (ev > 0) lab.addView(Ui.text(GalleryActivity.this, events(ev), 13, Ui.AMBER));
+            row.addView(lab, new LinearLayout.LayoutParams(dp(84), ViewGroup.LayoutParams.WRAP_CONTENT));
             HorizontalScrollView hs = new HorizontalScrollView(GalleryActivity.this);
             hs.setHorizontalScrollBarEnabled(false);
-            LinearLayout strip = Ui.row(GalleryActivity.this);
+            hs.setClipToPadding(false);
+            hs.setPaddingRelative(0, 0, dp(20), 0);
+            LinearLayout strip = new LinearLayout(GalleryActivity.this);
+            strip.setOrientation(LinearLayout.HORIZONTAL);
             for (File f : clips) strip.addView(card(f));
             hs.addView(strip);
             row.addView(hs, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -436,34 +434,48 @@ public class GalleryActivity extends Activity {
         }
     }
 
-    /** One clip: picture, start time and a coloured mark for event or saved clips. */
+    static final int THUMB_W = 224, THUMB_H = 168; // dp, 4:3 like the 2x2 recording
+
+    /** One clip: the picture with its start time on it, and a tag for event or saved clips. */
     private View card(final File f) {
         final String path = f.getAbsolutePath();
-        LinearLayout c = Ui.column(this);
-        c.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
-        boolean hl = path.equals(highlight);
-        int mark = isEvent(f) ? Ui.AMBER : isSaved(f) ? Ui.GREEN : 0;
-        c.setBackground(Ui.round(this, Ui.CARD, 12, hl ? Ui.TEXT : mark));
-        FrameLayout pic = new FrameLayout(this);
+        FrameLayout c = new FrameLayout(this);
         final ImageView iv = new ImageView(this);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        iv.setBackground(Ui.round(this, Ui.CARD_2, 8, 0));
+        iv.setBackground(Ui.round(this, Ui.CARD_2, 12, 0));
         iv.setClipToOutline(true);
         iv.setTag(path);
-        pic.addView(iv, new FrameLayout.LayoutParams(Ui.dp(this, 176), Ui.dp(this, 132)));
-        c.addView(pic);
-        LinearLayout info = Ui.row(this);
-        info.setGravity(Gravity.CENTER_VERTICAL);
-        info.setPadding(Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2), 0);
+        c.addView(iv, new FrameLayout.LayoutParams(dp(THUMB_W), dp(THUMB_H)));
+        // dark band at the bottom with the time
+        View scrim = new View(this);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{Color.argb(210, 0, 0, 0), Color.argb(0, 0, 0, 0)});
+        g.setCornerRadii(new float[]{0, 0, 0, 0, dp(12), dp(12), dp(12), dp(12)});
+        scrim.setBackground(g);
+        c.addView(scrim, new FrameLayout.LayoutParams(dp(THUMB_W), dp(56), Gravity.BOTTOM));
         long s = parseStart(f).getTime();
-        SimpleDateFormat hm = new SimpleDateFormat("HH:mm", Locale.US);
-        info.addView(Ui.bold(this, hm.format(new Date(s)), 18, Ui.TEXT),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         long mins = Math.max(1, (endOf(f, s) - s + 30_000) / 60_000);
-        String badge = isEvent(f) ? getString(R.string.event_badge) : isSaved(f) ? getString(R.string.saved_badge)
-                : getString(R.string.minutes_short, mins);
-        info.addView(Ui.text(this, badge, 14, mark != 0 ? mark : Ui.TEXT_2));
-        c.addView(info);
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.HORIZONTAL);
+        info.setGravity(Gravity.CENTER_VERTICAL);
+        info.setPadding(dp(12), 0, dp(12), dp(8));
+        TextView time = Ui.bold(this, new SimpleDateFormat("HH:mm", Locale.US).format(new Date(s)), 18, Color.WHITE);
+        info.addView(time, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        info.addView(Ui.text(this, getString(R.string.minutes_short, mins), 13, Color.argb(220, 255, 255, 255)));
+        c.addView(info, new FrameLayout.LayoutParams(dp(THUMB_W), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        // event / saved tag in the top corner
+        int mark = isEvent(f) ? Ui.AMBER : isSaved(f) ? Ui.GREEN : 0;
+        if (mark != 0) {
+            TextView tag = Ui.bold(this, getString(isEvent(f) ? R.string.event_badge : R.string.saved_badge), 13, Color.BLACK);
+            tag.setBackground(Ui.round(this, mark, 10, 0));
+            tag.setPadding(dp(10), dp(2), dp(10), dp(2));
+            FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+            tl.setMargins(dp(8), dp(8), dp(8), 0);
+            c.addView(tag, tl);
+            View frame = new View(this);
+            frame.setBackground(Ui.round(this, Color.TRANSPARENT, 12, mark));
+            c.addView(frame, new FrameLayout.LayoutParams(dp(THUMB_W), dp(THUMB_H)));
+        }
         c.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { play(f, 0); }
         });
@@ -475,8 +487,9 @@ public class GalleryActivity extends Activity {
                 return true;
             }
         });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMarginEnd(Ui.dp(this, 10));
+        c.setForeground(getDrawable(android.R.drawable.list_selector_background));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(THUMB_W), dp(THUMB_H));
+        lp.setMarginEnd(dp(10));
         c.setLayoutParams(lp);
         Bitmap bm = thumbs.get(path);
         if (bm != null) iv.setImageBitmap(bm);
@@ -484,7 +497,11 @@ public class GalleryActivity extends Activity {
         return c;
     }
 
+    /** For a test render: pictures to show instead of reading the videos. */
+    static Bitmap testThumb;
+
     private void loadThumb(final ImageView iv, final String path) {
+        if (testThumb != null) { iv.setImageBitmap(testThumb); return; }
         thumbLoader.execute(new Runnable() {
             @Override public void run() {
                 final Bitmap bm = ThumbnailUtils.createVideoThumbnail(path, MediaStore.Images.Thumbnails.MINI_KIND);
