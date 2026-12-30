@@ -89,7 +89,7 @@ final class Updater {
             // so this call may never return; on failure we get pm's reason and show it.
             String tmp = "/data/local/tmp/bydtk-update.apk";
             String log = Daemon.OUT_DIR + "/update/install.log";
-            String cmd = "cp \"" + apk.getAbsolutePath() + "\" " + tmp + " && chmod 644 " + tmp
+            String cmd = Autostart.afterInstallScript(c) + "cp \"" + apk.getAbsolutePath() + "\" " + tmp + " && chmod 644 " + tmp
                     + " && pm install -r " + tmp + " > " + log + " 2>&1; echo \"exit=$?\" >> " + log
                     + "; cat " + log + "; rm -f " + tmp;
             log(c, "installing " + tag);

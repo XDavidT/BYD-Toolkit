@@ -241,4 +241,16 @@
     <string name="vol_none_found" formatted="true">No SD card found. Insert one and reopen settings.</string>
     <string name="vol_warn_missing" formatted="true">The SD card chosen for recordings isn\'t available, so clips are saved to the car\'s storage.</string>
     <string name="vol_warn_not_writable" formatted="true">The recorder can\'t write to the SD card, so clips are saved to the car\'s storage. Send diagnostics so it can be fixed.</string>
+    <string name="as_pref" formatted="true">Keep \'start with the car\' after updates</string>
+    <string name="as_pref_sum" formatted="true">One-time helper: teaches the app where the car keeps its \'start with the car\' switch, so every update turns it back on by itself.</string>
+    <string name="as_title" formatted="true">Start with the car</string>
+    <string name="as_step1" formatted="true">Step 1 of 2: In the car\'s settings, set BYD Toolkit to NOT start with the car (blocked, the way it is after an update). Then come back here and tap Next.</string>
+    <string name="as_step2" formatted="true">Step 2 of 2: Now go back to the same setting and ALLOW BYD Toolkit to start with the car. Then come back here and tap Done.</string>
+    <string name="as_next" formatted="true">Next</string>
+    <string name="as_done" formatted="true">Done</string>
+    <string name="as_reading" formatted="true">Reading the car\'s settings…</string>
+    <string name="as_found" formatted="true">Found it (%d setting(s)). From now on BYD Toolkit turns \'start with the car\' back on by itself after every update.</string>
+    <string name="as_unusable" formatted="true">Something changed, but not in a place the app can restore by itself. Please send diagnostics.</string>
+    <string name="as_nothing" formatted="true">No change was found in Android\'s settings. Please send diagnostics so the place can be found another way.</string>
+    <string name="as_failed" formatted="true">Could not read the car\'s settings: %s</string>
 </resources>

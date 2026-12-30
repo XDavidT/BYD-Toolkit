@@ -120,6 +120,13 @@ final class Diagnostics {
             }
             File il = new File(Daemon.OUT_DIR, "update/install.log");
             if (il.isFile()) tail(z, "update-install.log", il);
+            for (String n : new String[]{Autostart.DIFF, Autostart.SNAP_A, Autostart.SNAP_B}) {
+                File f = new File(Autostart.dir(), n);
+                if (f.isFile()) tail(z, "autostart/" + n, f);
+            }
+            File rl = new File(Autostart.RESTORE_LOG);
+            if (rl.isFile()) tail(z, "autostart/restore.log", rl);
+            put(z, "autostart/now.txt", Autostart.summary(a) + "\n\n" + safeSnapshot(a));
             File adb = Daemon.adbLogFile(a);
             if (adb.isFile()) tail(z, "adb.log", adb);
             File[] crashes = CrashLog.dir(a).listFiles();
@@ -262,6 +269,10 @@ final class Diagnostics {
             if (f.isDirectory()) list(f, out);
             else if (f.getName().endsWith(".mp4")) out.add(f);
         }
+    }
+
+    private static String safeSnapshot(Activity a) {
+        try { return Autostart.snapshot(a); } catch (Exception e) { return "snapshot failed: " + e; }
     }
 
     /** Extra facts only the shell user can see: our processes, camera/BYD log lines, properties. */

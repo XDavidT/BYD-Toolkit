@@ -185,7 +185,7 @@ public final class Daemon {
         String apk = c.getApplicationInfo().sourceDir;
         String cp = new File(BMM_JAR).isFile() ? BMM_JAR + ":" + apk : apk;
         // The vehicle process is started too, unless one from this app version already answers.
-        String cmd = "mkdir -p " + OUT_DIR + "; " + Storage.probeScript(c)
+        String cmd = "mkdir -p " + OUT_DIR + "; " + Autostart.restoreScript(c) + Storage.probeScript(c)
                 + "CLASSPATH=" + cp + " nohup app_process /system/bin --nice-name=" + PROCESS_NAME
                 + " " + RecorderDaemon.class.getName() + " " + buildArgs(c, paused) + " \"media=$M\""
                 + " > " + OUT_DIR + "/daemon.log 2>&1 < /dev/null & "

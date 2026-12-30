@@ -15,6 +15,12 @@ public class SettingsActivity extends PreferenceActivity
         addPreferencesFromResource(R.xml.prefs);
         fillStorage();
 
+        findPreference("autostart_helper").setOnPreferenceClickListener(new android.preference.Preference.OnPreferenceClickListener() {
+            @Override public boolean onPreferenceClick(android.preference.Preference pref) {
+                Autostart.startHelper(SettingsActivity.this);
+                return true;
+            }
+        });
         android.preference.Preference up = findPreference("check_update");
         String ver = "";
         try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) {}
